@@ -86,8 +86,7 @@ A newest provider row the lake rejects and does not already hold scores `degrade
 ([market-data-lake.md](market-data-lake.md#refresh-verdicts)), so a period the boundary drops
 lights the chip on its closed predecessor. Not caught: an upstream
 answering with merely old rows vouches every tick (open item in `todo.md`:
-after bounding the snapshots fallback by age, add a trigger comparing an independent live quote with
-the newest bar). A Yahoo-only outage on a US equity with Alpaca credentials is masked while the
+add a trigger comparing an independent live quote with the newest bar). A Yahoo-only outage on a US equity with Alpaca credentials is masked while the
 Alpaca leg returns settled rows; an Alpaca-only fault (the lake scores `degraded` when either leg
 rejects) lights every closed-bar stock pane after a grace.
 
@@ -100,14 +99,16 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
 
 - Up to 50 symbols. Cache keys include the `extended` flag so the two shapes never cross, and the
   key version moves with the shape so a blue-green neighbour's cache is not served. When every
-  symbol fails, the last in-process entry is served (`todo.md`: bound it by age). Otherwise the
+  symbol fails, the last in-process answer to the same request is served if Yahoo was asked for it at
+  most 60 s ago (`STALE_ANSWER_MAX_AGE_MS`). Otherwise the
   answer is 404 `NOT_FOUND` listing `unavailable: [{symbol, reason}]` when every failure is
   Yahoo's own `not_found` or `no_quote_baseline`, and 502 when any failure is an
   `upstream_error`; see [market-data-lake.md](market-data-lake.md#daily-quote-baseline-and-integrity).
   The web watchlist, the details widget and the native watchlist treat both like any non-OK answer
   and keep their last quote; the data-quality quote audit reads the 404's `unavailable` list. Every
   response carries `session` (watchlist row glyphs read it); `extendedChangePercent` (the move, not
-  the price) only under `extended=1`; a failed extended lookup drops only the extended fields.
+  the price) only under `extended=1`, measured from the `lastPrice` beside it; `asOf` is when Yahoo
+  was asked, which orders answers that overlap or come from a cache; a failed extended lookup drops only the extended fields.
 - Each symbol's two Yahoo charts (hourly quote, daily dated baseline) run with a 4 s deadline per
   attempt and one retry after a timeout or transport failure (`fetchSnapshotChart`); an HTTP
   status, `not_found` or a missing baseline is not retried. The route answers when its slowest
@@ -172,14 +173,15 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
   to our users is not checked.
 - **Who gets it.** Signed-in accounts only (Bearer token, so the client reads the stream with `fetch`,
   `features/chart/lib/stock-tick-connection.ts`). 6 streams and 60 opens a minute per account, which
-  needs no client address; 500 streams per process; 200 symbols per stream. A response ends after
-  14 min.
+  needs no client address; 500 streams per process; 200 symbols per stream and 300 different ones
+  per account. A response ends after 14 min.
 - **One upstream.** `yahooTickHub` (`app/api/stocks/ticks/yahoo-ticks.ts`) holds one socket per app
-  process for the union of its viewers' symbols (at most 1,000), opens it for the first viewer and
-  closes it 30 s after the last. It repeats the subscription every 15 s, as the yfinance client
+  process for the union of its viewers' symbols, opens it for the first viewer and closes it 30 s
+  after the last. It asks for 1,000 symbols at most; later ones wait for room, and `stock_ticks_full`
+  is logged. It repeats the subscription every 15 s, as the yfinance client
   does, and always asks for `BTC-USD` too: stocks are silent all weekend, so 60 s without any trade
-  means a dead socket, which is replaced with 1 s to 60 s backoff. Four failures in a row log
-  `stock_ticks_unavailable`.
+  means a dead socket, which is replaced with 1 s to 60 s backoff. Only a connection that lasted 30 s
+  ends the backoff. Four failures in a row log `stock_ticks_unavailable`.
 - **Spelling.** `BRK.B` and `AAC.U` are asked as `BRK-B` and `AAC-UN`. `.F`, `.L`, `.T` and `.V` are
   Yahoo's exchange suffixes and stay, so a US class share with one of those letters only polls.
 - **Response.** `data: {"ticks":[{symbol, price, time, session}]}`, at most every 250 ms: the newest
@@ -189,20 +191,26 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
   snapshot poll, also while the feed is off:
   - The regular figures come from the answer with the newest `quoteTime`, then the newest `asOf` (when
     the server asked Yahoo). An older answer changes neither the streamed nor the polled quote.
-  - The session and the extended price come from the answer with the newest `asOf`.
+  - The session comes from the answer with the newest `asOf`. The extended price is dated on its own,
+    because the selected symbol's poll does not ask for it; it is dropped when no new answer has
+    brought it for 2 min.
   - A `regular` trade sets Last, its change from `previousClose`, and widens the day range. A `pre` or
     `post` trade sets only the extended price. Ext% is always measured from the Last shown, so a
     corrected close moves it, and it is empty outside pre and post.
   - A trade counts only while the snapshot is in the same session and, for a regular one, the last
     regular trade is at most 30 min older. The opening trade therefore waits for the poll that brings
     the new previous close.
-- **Fallback.** A poll answer can be 50 s old, so a trade outranks it for 60 s (`STOCK_TICK_HOLD_MS`)
+- **Fallback.** A poll answer can be 70 s old, so a trade outranks it for 80 s (`STOCK_TICK_HOLD_MS`)
   unless the answer has a later one. Then, or when no new answer has confirmed the snapshot for 2 min,
   the row goes back to the poll. A 5 s sweep does this without waiting for a poll or a trade.
   Symbols off the list are forgotten.
 - **Batches.** `/api/stocks/snapshots` answers 50 symbols. The list polls its first 200 stock rows in
-  batches: all in turn at first, then one batch every 5 s, so a long list waits longer for a turn
-  (20 s at 200) instead of polling harder. The stream asks for the same rows, so each has a snapshot.
+  batches (`startSnapshotPolls`): all at first and after a hidden tab comes back, one after another,
+  then one batch per turn. Two batches take turns every 5 s, more every 10 s, so a row of a 200-stock
+  list waits up to 40 s. Each uncached batch costs two Yahoo requests per symbol, so one browser causes
+  up to 400 a minute with 50 stocks and up to 600 with more (Ext% adds one per symbol outside
+  regular hours). The stream asks for the same rows, so
+  each has a snapshot.
 - Tests: `tests/stock-ticks-route.test.mts`, `tests/stock-tick-merger.test.mts`,
   `tests/stock-tick-connection.test.mts`, `tests/e2e/watchlist-stock-ticks.spec.ts`.
 

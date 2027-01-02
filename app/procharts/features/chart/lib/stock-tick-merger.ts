@@ -3,17 +3,20 @@ import type { WatchlistQuote } from '../types/watchlist';
 import type { LiveQuoteStore } from './live-quote-store';
 
 /**
- * How long a trade outranks the poll. A poll answer can be 50s old (two 15s server caches, and a
- * batch turn of up to 20s), so a stock that goes quiet after a trade would otherwise step back to
+ * How long a trade outranks the poll. A poll answer can be 70s old (two 15s server caches, and a
+ * batch turn of up to 40s), so a stock that goes quiet after a trade would otherwise step back to
  * the price before it.
  */
-export const STOCK_TICK_HOLD_MS = 60_000;
+export const STOCK_TICK_HOLD_MS = 80_000;
 /**
  * A longer gap than this between two regular trades may be a session break, after which the
  * previous close is another one. The price then waits for the poll that brings the new close.
  */
 export const STOCK_TICK_MAX_GAP_MS = 30 * 60_000;
-/** A snapshot no poll has confirmed for this long no longer vouches for its previous close. */
+/**
+ * Polled figures no new answer has confirmed for this long are given up: the previous close under
+ * the trades, and the extended price, which a plain poll does not renew.
+ */
 export const STOCK_SNAPSHOT_MAX_AGE_MS = 120_000;
 /** How often expired trades are looked for while any row is live. */
 export const STOCK_TICK_SWEEP_MS = 5_000;
@@ -49,7 +52,16 @@ interface SymbolState {
   sessionAsOf: number;
   /** `percent` is the provider's own, valid against `last`. */
   polledExtended: { price: number; percent: number; last: number } | null;
-  /** Regular trades `regular` does not contain yet, oldest first. */
+  /**
+   * Dates `polledExtended` apart from the session: the selected symbol's poll does not ask for
+   * the extended change, and must not outdate the list's answer that has it.
+   */
+  extendedAsOf: number;
+  extendedVouchedAt: number;
+  /**
+   * Regular trades `regular` does not contain yet, oldest first: the newest one, and the earlier
+   * ones that were higher or lower than every trade after them.
+   */
   trades: Trade[];
   extendedTrade: (Trade & { session: StockTick['session'] }) | null;
   newestRegularTime: number;
@@ -87,6 +99,21 @@ const readExtendedPercent = (state: SymbolState, last: number): number | undefin
     return polledExtended.percent;
   }
   return ((price - last) / last) * 100;
+};
+
+/** Drops the trades that neither are the newest nor can still be the high or low of the rest. */
+const keepRangeTrades = (trades: readonly Trade[]): Trade[] => {
+  let highest = Number.NEGATIVE_INFINITY;
+  let lowest = Number.POSITIVE_INFINITY;
+  return [...trades]
+    .reverse()
+    .filter(({ price }) => {
+      const isExtreme = price > highest || price < lowest;
+      highest = Math.max(highest, price);
+      lowest = Math.min(lowest, price);
+      return isExtreme;
+    })
+    .reverse();
 };
 
 /** The polled figures alone, with the extended change measured from the Last shown beside it. */
@@ -186,6 +213,8 @@ export const createStockTickMerger = (
     session: snapshot.quote.session,
     sessionAsOf: Number.NEGATIVE_INFINITY,
     polledExtended: null,
+    extendedAsOf: Number.NEGATIVE_INFINITY,
+    extendedVouchedAt: 0,
     trades: [],
     extendedTrade: null,
     newestRegularTime: 0,
@@ -199,7 +228,9 @@ export const createStockTickMerger = (
     if (isVouched(state)) {
       // Two caches and a lagging provider can answer with yesterday's close after today's open.
       if (held.quoteTime !== null && (snapshot.quoteTime ?? 0) < held.quoteTime) return;
-      if (snapshot.quoteTime === held.quoteTime && !isNewAnswer) return;
+      // Without two dates to compare, only the time of the answer orders them.
+      const isSameTrade = held.quoteTime === null || snapshot.quoteTime === held.quoteTime;
+      if (isSameTrade && !isNewAnswer) return;
     } else if (!isNewAnswer) {
       return;
     }
@@ -208,18 +239,23 @@ export const createStockTickMerger = (
     if (isNewAnswer) state.vouchedAt = now();
   };
 
-  const applySession = (state: SymbolState, snapshot: StockSnapshot) => {
-    if (snapshot.asOf < state.sessionAsOf) return;
-    const { last, session, extendedChangePercent: percent } = snapshot.quote;
-    const isSameSession = session === state.session;
-    state.session = session;
-    state.sessionAsOf = snapshot.asOf;
-    if (!isSameSession) state.extendedTrade = null;
-    if (percent !== undefined) {
-      state.polledExtended = { price: last * (1 + percent / 100), percent, last };
-    } else if (snapshot.hasExtended || !isSameSession) {
-      state.polledExtended = null;
+  const applySession = (state: SymbolState, { asOf, hasExtended, quote }: StockSnapshot) => {
+    const { last, session, extendedChangePercent: percent } = quote;
+    if (asOf >= state.sessionAsOf) {
+      state.sessionAsOf = asOf;
+      if (session !== state.session) {
+        state.session = session;
+        state.extendedTrade = null;
+        state.polledExtended = null;
+      }
     }
+    if (hasExtended && session === state.session && asOf >= state.extendedAsOf) {
+      if (asOf > state.extendedAsOf) state.extendedVouchedAt = now();
+      state.extendedAsOf = asOf;
+      state.polledExtended =
+        percent === undefined ? null : { price: last * (1 + percent / 100), percent, last };
+    }
+    if (now() - state.extendedVouchedAt > STOCK_SNAPSHOT_MAX_AGE_MS) state.polledExtended = null;
   };
 
   return {
@@ -254,10 +290,7 @@ export const createStockTickMerger = (
         const lastTradeTime = Math.max(state.newestRegularTime, state.regular.quoteTime);
         if (time < lastTradeTime || time - lastTradeTime > STOCK_TICK_MAX_GAP_MS) return;
         state.newestRegularTime = time;
-        // A poll that still holds the last one keeps this list a few dozen trades long.
-        state.trades = [...state.trades, trade].filter(
-          (earlier) => trade.receivedAt - earlier.receivedAt <= STOCK_SNAPSHOT_MAX_AGE_MS,
-        );
+        state.trades = keepRangeTrades([...state.trades, trade]);
       } else {
         // The gap leaves room for a close that is dated minutes after the first post-market trades.
         if (time < state.newestExtendedTime) return;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 
 import { LIVE_QUOTE_FLUSH_MS, createLiveQuoteStore } from '../features/chart/lib/live-quote-store.ts';
+import { readStockSnapshots } from '../features/chart/lib/stock-snapshot-answer.ts';
 import {
   STOCK_SNAPSHOT_MAX_AGE_MS,
   STOCK_TICK_HOLD_MS,
@@ -209,6 +210,27 @@ test('the corrected official close replaces Last, and Ext% is measured from it',
   assert.equal(percent(live()!.extendedChangePercent), '0.98');
 });
 
+test('a corrected close moves a streamed Last that no poll had caught up with', (context) => {
+  const { show, applyTick, live } = start(context, et('15:59:57'));
+  show(poll({ last: 99, quoteTime: et('15:59:50') }));
+  applyTick(trade('regular', 100, et('15:59:57')));
+  show(poll({ last: 99, quoteTime: et('15:59:50'), asOf: et('16:00:03'), session: 'post' }));
+  applyTick(trade('post', 103, et('16:00:04')));
+  assert.equal(live()!.last, 100);
+  show(poll({ last: 102, quoteTime: et('16:00:00'), asOf: et('16:00:06'), session: 'post' }));
+  assert.equal(live()!.last, 102);
+  assert.equal(percent(live()!.extendedChangePercent), '0.98');
+});
+
+test('a corrected close from a poll without Ext% moves the polled Ext%', (context) => {
+  const { show } = start(context, et('16:00:10'));
+  const row = { session: 'post' } as const;
+  show(poll({ ...row, last: 100, quoteTime: et('15:59:57'), extendedChangePercent: 3 }));
+  const shown = show(poll({ ...row, last: 102, quoteTime: et('16:00:00'), hasExtended: false }));
+  assert.equal(shown.last, 102);
+  assert.equal(percent(shown.extendedChangePercent), '0.98');
+});
+
 test('the official close also replaces a trade printed later in its second', (context) => {
   const { show, applyTick, live } = start(context, et('16:00:00'));
   show(poll({ last: 99, quoteTime: et('15:59:50') }));
@@ -251,6 +273,107 @@ test('a poll that did not ask for Ext% does not clear it; one that did and got n
   const plain = show(poll({ ...row, asOf: et('17:00:05'), hasExtended: false }));
   assert.equal(plain.extendedChangePercent, 0.9);
   assert.equal(show(poll({ ...row, asOf: et('17:00:10') })).extendedChangePercent, undefined);
+});
+
+test("the selected symbol's poll does not outdate the list's Ext%", (context) => {
+  const { show } = start(context, et('17:00:00'));
+  const row = { last: 100, quoteTime: et('16:00:00'), session: 'post' } as const;
+  for (let cycle = 0; cycle < 4; cycle += 1) {
+    const askedAt = et('17:00:00') + cycle * 15_000;
+    // Asked a moment after the list, answered before it.
+    show(poll({ ...row, asOf: askedAt + 300, hasExtended: false }));
+    const shown = show(poll({ ...row, asOf: askedAt, extendedChangePercent: 3 + cycle }));
+    assert.equal(shown.extendedChangePercent, 3 + cycle);
+  }
+  const older = show(poll({ ...row, asOf: et('17:00:20'), extendedChangePercent: 1 }));
+  assert.equal(older.extendedChangePercent, 6, 'an older answer about Ext% still loses');
+});
+
+test('a polled Ext% that no poll renews is given up', (context) => {
+  const { show, wait } = start(context, et('08:00:00'));
+  const row = { last: 100, quoteTime: et('16:00:00', '2027-01-04'), session: 'pre' } as const;
+  show(poll({ ...row, asOf: et('08:00:00'), extendedChangePercent: 3 }));
+  const readPlain = () =>
+    show(poll({ ...row, asOf: Date.now(), hasExtended: false })).extendedChangePercent;
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS);
+  assert.equal(readPlain(), 3);
+  wait(1);
+  assert.equal(readPlain(), undefined);
+
+  // The next morning is 'pre' again, and a cached answer does not renew it either.
+  show(poll({ ...row, asOf: et('08:02:30'), extendedChangePercent: 3 }));
+  wait(24 * 3_600_000);
+  assert.equal(readPlain(), undefined);
+});
+
+test('an undated answer is ordered by when it was asked', (context) => {
+  const { show } = start(context);
+  show(poll({ last: 105, quoteTime: null, asOf: et('10:00:20') }));
+  assert.equal(show(poll({ last: 100, quoteTime: et('10:00:04') })).last, 105);
+  assert.equal(
+    show(poll({ last: 106, quoteTime: et('10:00:22'), asOf: et('10:00:25') })).last,
+    106,
+  );
+});
+
+const readAnswer = (ticker: object, requestedAt: number, hasExtended = true) =>
+  readStockSnapshots(
+    {
+      tickers: [
+        {
+          symbol: 'AAPL',
+          lastPrice: 100,
+          previousClose: 95,
+          quoteTime: et('16:00:00'),
+          priceChange: 5,
+          priceChangePercent: 5.26,
+          highPrice: null,
+          lowPrice: 90,
+          volume: null,
+          quoteVolume: null,
+          ...ticker,
+        },
+        { symbol: 'OTHER', lastPrice: 1, priceChange: 0, priceChangePercent: 0, highPrice: 1, lowPrice: 1, volume: 1, quoteVolume: 1 },
+      ],
+    },
+    new Map([['AAPL', SYMBOL]]),
+    { requestedAt, hasExtended },
+  );
+
+test('a cached answer requested later is still the older one', (context) => {
+  const { applySnapshots } = start(context, et('20:00:05'));
+  const closed = readAnswer({ session: 'closed', asOf: et('20:00:02') }, et('20:00:01'));
+  assert.equal(closed.length, 1);
+  assert.ok(Number.isNaN(closed[0]!.quote.high));
+  applySnapshots(closed);
+  const cached = { session: 'post', asOf: et('19:59:50'), extendedChangePercent: 3 };
+  const shown = applySnapshots(readAnswer(cached, et('20:00:04'))).get(SYMBOL)!;
+  assert.equal(shown.session, 'closed');
+  assert.equal(shown.extendedChangePercent, undefined);
+});
+
+test('an older server, which does not date its answers, is believed by a slow browser clock', (context) => {
+  const { applySnapshots } = start(context, et('10:00:00'));
+  const first = { session: 'regular', quoteTime: et('10:05:00'), asOf: et('10:05:01') };
+  applySnapshots(readAnswer(first, et('10:00:00')));
+  const undated = { session: 'regular', quoteTime: et('10:05:10'), lastPrice: 101 };
+  assert.equal(applySnapshots(readAnswer(undated, et('10:00:05'))).get(SYMBOL)!.last, 101);
+});
+
+test('the day range survives a provider that stops dating its answers forward', (context) => {
+  const { show, applyTick, live, wait } = start(context);
+  const stuck = { last: 100, quoteTime: et('10:00:00'), high: 100, low: 99 };
+  show(poll(stuck));
+  applyTick(trade('regular', 110, et('10:00:01')));
+  applyTick(trade('regular', 95, et('10:00:02')));
+  for (let second = 3; second < 300; second += 1) {
+    applyTick(trade('regular', 101, et('10:00:00') + second * 1_000));
+    if (second % 15 === 0) show(poll({ ...stuck, asOf: et('10:00:00') + second * 1_000 }));
+    wait(1_000);
+  }
+  assert.equal(live()!.last, 101);
+  assert.equal(live()!.high, 110);
+  assert.equal(live()!.low, 95);
 });
 
 test('the day range keeps every trade the snapshot does not contain yet', (context) => {

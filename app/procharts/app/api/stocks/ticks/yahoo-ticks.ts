@@ -16,8 +16,12 @@ const RECONNECT_BASE_DELAY_MS = 1_000;
 const RECONNECT_MAX_DELAY_MS = 60_000;
 /** A dead provider is reported once per outage, at this failed attempt in a row. */
 const REPORTED_ATTEMPT = 4;
-/** Ceiling for the whole process; a symbol past it keeps its poll. */
-const MAX_UPSTREAM_SYMBOLS = 1_000;
+/** A connection that lasted this long was a good one; a shorter one keeps the backoff growing. */
+export const YAHOO_STABLE_MS = 30_000;
+/** Ceiling for the whole process; a symbol past it waits for room and keeps its poll. */
+export const MAX_UPSTREAM_SYMBOLS = 1_000;
+/** What one account may take of it, over all its streams: a full list and some of another. */
+export const MAX_SYMBOLS_PER_VIEWER = 300;
 /** A trade dated further ahead than this would outrank every real one after it. */
 const MAX_TRADE_LEAD_MS = 60_000;
 
@@ -133,7 +137,11 @@ export const createYahooTickHub = ({
   socketFactory = () => new WebSocket(YAHOO_SOCKET_URL) as unknown as YahooSocket,
   random = Math.random,
 }: { socketFactory?: () => YahooSocket; random?: () => number } = {}) => {
+  // In order of arrival: the first MAX_UPSTREAM_SYMBOLS are asked for, the rest wait.
   const subscribersById = new Map<string, Set<Subscriber>>();
+  const idCountsByViewer = new Map<string, Map<string, number>>();
+  let openedAt = 0;
+  let isFullReported = false;
   let socket: YahooSocket | null = null;
   let isOpen = false;
   let attempt = 0;
@@ -145,7 +153,11 @@ export const createYahooTickHub = ({
   const send = (action: 'subscribe' | 'unsubscribe', ids: string[]) => {
     if (socket && isOpen && ids.length > 0) socket.send(JSON.stringify({ [action]: ids }));
   };
-  const subscribeAll = () => send('subscribe', [KEEPALIVE_ID, ...subscribersById.keys()]);
+  const subscribeAll = () =>
+    send('subscribe', [
+      KEEPALIVE_ID,
+      ...Array.from(subscribersById.keys()).slice(0, MAX_UPSTREAM_SYMBOLS),
+    ]);
 
   const closeSocket = () => {
     clearTimeout(reconnectTimer);
@@ -192,13 +204,14 @@ export const createYahooTickHub = ({
     socket = opened;
     opened.onopen = () => {
       isOpen = true;
+      openedAt = Date.now();
       subscribeAll();
       resubscribeTimer = setInterval(subscribeAll, YAHOO_RESUBSCRIBE_MS);
     };
     opened.onmessage = ({ data }) => {
       const tick = readPricing(data);
       if (!tick) return;
-      attempt = 0;
+      if (Date.now() - openedAt >= YAHOO_STABLE_MS) attempt = 0;
       watchSilence();
       const { id, ...trade } = tick;
       if (trade.time > Date.now() + MAX_TRADE_LEAD_MS) return;
@@ -209,23 +222,41 @@ export const createYahooTickHub = ({
     watchSilence();
   }
 
-  /** Calls `onTick` for every trade in `symbols` until the returned function is called. */
-  const subscribe = (symbols: readonly string[], onTick: (tick: StockTick) => void) => {
+  /**
+   * Calls `onTick` for every trade in `symbols` until the returned function is called.
+   *
+   * @param viewer The account behind the stream; its streams share one allowance of symbols.
+   */
+  const subscribe = (
+    viewer: string,
+    symbols: readonly string[],
+    onTick: (tick: StockTick) => void,
+  ) => {
     clearTimeout(lingerTimer);
+    const idCounts = idCountsByViewer.get(viewer) ?? new Map<string, number>();
+    idCountsByViewer.set(viewer, idCounts);
     const added: string[] = [];
     const entries: Array<[string, Subscriber]> = [];
     for (const symbol of symbols) {
       const id = toYahooTickId(symbol);
+      const idCount = idCounts.get(id) ?? 0;
+      if (idCount === 0 && idCounts.size >= MAX_SYMBOLS_PER_VIEWER) continue;
+      idCounts.set(id, idCount + 1);
       let subscribers = subscribersById.get(id);
       if (!subscribers) {
-        if (subscribersById.size >= MAX_UPSTREAM_SYMBOLS) continue;
         subscribers = new Set();
         subscribersById.set(id, subscribers);
-        added.push(id);
+        if (subscribersById.size <= MAX_UPSTREAM_SYMBOLS) added.push(id);
       }
       const subscriber = { symbol, onTick };
       subscribers.add(subscriber);
       entries.push([id, subscriber]);
+    }
+    if (subscribersById.size > MAX_UPSTREAM_SYMBOLS && !isFullReported) {
+      isFullReported = true;
+      logProjectEvent('warn', 'stock_ticks_full', 'More symbols are watched than are streamed.', {
+        limit: MAX_UPSTREAM_SYMBOLS,
+      });
     }
     if (!socket && reconnectTimer === undefined) connect();
     else send('subscribe', added);
@@ -233,13 +264,20 @@ export const createYahooTickHub = ({
     return () => {
       const removed: string[] = [];
       for (const [id, subscriber] of entries.splice(0)) {
+        const idCount = idCounts.get(id) ?? 0;
+        if (idCount > 1) idCounts.set(id, idCount - 1);
+        else idCounts.delete(id);
         const subscribers = subscribersById.get(id);
         if (!subscribers?.delete(subscriber) || subscribers.size > 0) continue;
         subscribersById.delete(id);
         if (id !== KEEPALIVE_ID) removed.push(id);
       }
+      if (idCounts.size === 0 && idCountsByViewer.get(viewer) === idCounts) {
+        idCountsByViewer.delete(viewer);
+      }
       send('unsubscribe', removed);
       if (subscribersById.size > 0) return;
+      isFullReported = false;
       clearTimeout(lingerTimer);
       lingerTimer = setTimeout(() => {
         attempt = 0;

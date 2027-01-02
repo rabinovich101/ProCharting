@@ -75,10 +75,7 @@ needs production access or a live session to confirm.
 - [ ] A throwing Alpaca leg marks delisted symbols `degraded` (`providerLegRejected`,
   upstream/stocks.ts); exempt them once the delisted signal exists. Source: 2026-09-19 — Delisted vs
   upstream-dark: evaluated, rejected, and instrumented instead (2026-09-19), old log L11414.
-- [ ] Bound by age the all-rejected fallback in api/stocks/snapshots/route.ts:208-212, which serves
-  expired snapshots as HTTP 200 indefinitely. Source: 2026-09-20 — The `Delayed` chip becomes the
-  `Stale` chip: keyed off the feed, not the calendar (2026-09-20), old log L11832.
-- [ ] After the snapshots fallback fix, add a Stale-chip trigger comparing an independent live quote
+- [ ] Add a Stale-chip trigger comparing an independent live quote
   with the pane's newest bar (docs/architecture/quotes-and-symbols.md, "Pane freshness"). Source:
   2026-09-20 — The `Delayed` chip becomes the `Stale` chip: keyed off the feed, not the calendar
   (2026-09-20), old log L11811.

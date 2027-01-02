@@ -713,7 +713,11 @@ import {
   type StockSnapshotAnswer,
   type StockSnapshotRequest,
 } from '@/features/chart/lib/stock-snapshot-answer';
-import { createSnapshotBatches, takeQuotedStocks } from '@/features/chart/lib/stock-snapshot-batches';
+import {
+  createSnapshotBatches,
+  startSnapshotPolls,
+  takeQuotedStocks,
+} from '@/features/chart/lib/stock-snapshot-batches';
 import { useRecentWatchlistIds } from '@/features/chart/lib/use-recent-watchlist-ids';
 import { resolveRecentWatchlists } from '@/features/chart/lib/watchlist-recents';
 import { readChartLayoutPresentation } from '@/features/chart/lib/chart-layout-presentation';
@@ -3898,7 +3902,6 @@ function ChartWorkspaceContent() {
     }
 
     let cancelled = false;
-    const batches = createSnapshotBatches(watchlistStockSymbols);
     const loadStockQuotes = async (symbols: readonly string[]) => {
       try {
         const requestedAt = Date.now();
@@ -3918,24 +3921,13 @@ function ChartWorkspaceContent() {
       }
     };
 
-    const loadAllStockQuotes = async () => {
-      // One after another: together they would be a burst of up to 400 provider requests.
-      for (const batch of batches) {
-        if (cancelled) return;
-        await loadStockQuotes(batch);
-      }
+    const stopPolling = startSnapshotPolls({
+      batches: createSnapshotBatches(watchlistStockSymbols),
+      load: loadStockQuotes,
       // Settled means answered, not answered well: a failed poll must still retire
       // the skeletons, or a dead venue shimmers forever.
-      if (!cancelled) setWatchlistStockQuotesSettled(true);
-    };
-    void loadAllStockQuotes();
-    // A longer list takes turns, so it does not poll the provider harder than a short one.
-    let turn = 0;
-    const stopPolling = startVisibilityAwareInterval(() => {
-      const batch = batches[turn % batches.length];
-      turn += 1;
-      if (batch) void loadStockQuotes(batch);
-    }, WIDGETBAR_QUOTE_POLL_MS);
+      onSettled: () => setWatchlistStockQuotesSettled(true),
+    });
     return () => {
       cancelled = true;
       stopPolling();

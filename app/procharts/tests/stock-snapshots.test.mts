@@ -17,8 +17,9 @@ delete process.env.REDIS_URL;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const now = Date.now();
 // A pre-market window that is open right now, and a regular one that is not.
-const PRE = { start: (now - 60_000) / 1000, end: (now + 60_000) / 1000 };
-const REGULAR = { start: (now + 120_000) / 1000, end: (now + 3_600_000) / 1000 };
+// It stays open for an hour, because `freshSnapshots` moves the clock.
+const PRE = { start: (now - 60_000) / 1000, end: (now + 3_600_000) / 1000 };
+const REGULAR = { start: (now + 7_200_000) / 1000, end: (now + 14_400_000) / 1000 };
 
 /** Symbols whose exchange is mid-pre-market; everything else reads as closed. */
 const preMarketSymbols = new Set<string>();
@@ -1068,6 +1069,20 @@ test('a provider failure stays a 502, also beside a symbol that has no quote', a
   assert.equal((await snapshotResponse('DOWN,GONE2')).status, 502);
 });
 
+test('Ext% is measured from the Last beside it, not from the close in the shared session chart', async () => {
+  preMarketSymbols.add('MOVED');
+  dailyFixtures.set('MOVED', {
+    timestamps: dailyTimes.map((time) => Date.parse(time) / 1000),
+    closes: [290, 295, 306],
+    price: 306,
+    previousClose: 295,
+  });
+  // The session chart still closes at 309.38 and prints 312.15 before the open.
+  const [ticker] = await snapshots('symbols=MOVED&extended=1');
+  assert.equal(ticker!.lastPrice, 306);
+  assert.equal((ticker!.extendedChangePercent as number).toFixed(4), '2.0098');
+});
+
 test('batches of one list keep their own cached answers', async () => {
   const [first] = await snapshots('symbols=BATCHA');
   const [second] = await snapshots('symbols=BATCHB');
@@ -1099,6 +1114,19 @@ test('the last in-process answer still wins over a 404', async (context) => {
     (await snapshots('symbols=FLIP')).map((entry) => entry.symbol),
     ['FLIP'],
   );
+});
+
+test('an answer over a minute old is not passed off as current while the provider fails', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await snapshots('symbols=OUTAGE');
+  await snapshots('symbols=LEFT');
+  failedRequests.add('OUTAGE:60m');
+  unknownToYahoo.add('LEFT');
+  context.mock.timers.tick(60_000);
+  assert.equal((await snapshots('symbols=OUTAGE'))[0]!.symbol, 'OUTAGE');
+  context.mock.timers.tick(1);
+  assert.equal((await snapshotResponse('OUTAGE')).status, 502);
+  assert.equal((await snapshotResponse('LEFT')).status, 404);
 });
 
 test('failed symbols are summarized in one warn line per window', async () => {

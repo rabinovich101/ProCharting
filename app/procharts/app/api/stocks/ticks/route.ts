@@ -106,7 +106,7 @@ export async function GET(request: Request) {
         pending.clear();
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ ticks })}\n\n`));
       };
-      const unsubscribe = yahooTickHub.subscribe(symbols, (tick) => {
+      const unsubscribe = yahooTickHub.subscribe(account.userId, symbols, (tick) => {
         const key = `${tick.symbol} ${tick.session === 'regular' ? 'regular' : 'extended'}`;
         // The provider can report a trade late; the newest trade is the price, not the last report.
         if (tick.time < (newestTimes.get(key) ?? 0)) return;

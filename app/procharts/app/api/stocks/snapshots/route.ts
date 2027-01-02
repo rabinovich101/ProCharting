@@ -25,6 +25,9 @@ export const dynamic = 'force-dynamic';
 
 const CACHE_MS = 15_000;
 const CACHE_MAX_ENTRIES = 50;
+// While Yahoo fails, an answer this old is still better than none; an older price would pass for a
+// current one.
+const STALE_ANSWER_MAX_AGE_MS = 60_000;
 const SNAPSHOT_LOOKBACK_MS = 5 * 24 * 60 * 60 * 1000;
 // One extended lookup is a whole intraday payload, so they run in bounded waves rather
 // than fifty at once. Only symbols actually in `pre`/`post` ever reach this path.
@@ -194,8 +197,10 @@ const attachExtendedQuotes = async (entries: Ticker24Entry[], now: number) => {
         try {
           const chart = await loadSessionChartShared(entry.symbol, now);
           const quote = deriveMarketSessionQuote(chart, now);
-          if (quote.extendedChangePercent === undefined) return;
-          entry.extendedChangePercent = quote.extendedChangePercent;
+          if (quote.extendedPrice === undefined || entry.lastPrice === 0) return;
+          // Measured from this answer's Last: the shared session chart can hold another close.
+          entry.extendedChangePercent =
+            ((quote.extendedPrice - entry.lastPrice) / entry.lastPrice) * 100;
         } catch {
           // Extended prints are optional and must never fail a snapshot response.
         }
@@ -251,7 +256,8 @@ export async function GET(request: Request) {
   if (extended) await attachExtendedQuotes(entries, now);
 
   if (entries.length === 0) {
-    if (cached) {
+    const answeredAt = cached?.entries[0]?.asOf;
+    if (cached && answeredAt !== undefined && now - answeredAt <= STALE_ANSWER_MAX_AGE_MS) {
       recordSnapshotFailures(failures, 200);
       return answerTickers(cached.entries);
     }

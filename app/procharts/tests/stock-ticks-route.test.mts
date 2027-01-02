@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 
 import {
+  MAX_SYMBOLS_PER_VIEWER,
+  MAX_UPSTREAM_SYMBOLS,
   YAHOO_LINGER_MS,
   YAHOO_RESUBSCRIBE_MS,
   YAHOO_SILENCE_MS,
@@ -59,7 +61,7 @@ class FakeSocket {
 }
 
 const createHub = (context: TestContext) => {
-  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: TIME });
   const sockets: FakeSocket[] = [];
   const hub = createYahooTickHub({
     socketFactory: () => {
@@ -103,9 +105,9 @@ test('viewers share one socket, and each hears its own symbols', (context) => {
   const { hub, sockets } = createHub(context);
   const first: StockTick[] = [];
   const second: StockTick[] = [];
-  hub.subscribe(['AAPL', 'BRK.B'], (tick) => first.push(tick));
+  hub.subscribe('user', ['AAPL', 'BRK.B'], (tick) => first.push(tick));
   sockets[0]!.onopen!();
-  const leaveSecond = hub.subscribe(['AAPL', 'MSFT'], (tick) => second.push(tick));
+  const leaveSecond = hub.subscribe('user', ['AAPL', 'MSFT'], (tick) => second.push(tick));
 
   assert.equal(sockets.length, 1);
   assert.deepEqual(sockets[0]!.sent, [
@@ -130,9 +132,9 @@ test('viewers share one socket, and each hears its own symbols', (context) => {
 
 test('the socket outlives a reload and closes when nobody comes back', (context) => {
   const { hub, sockets, tick } = createHub(context);
-  hub.subscribe(['AAPL'], () => {})();
+  hub.subscribe('user', ['AAPL'], () => {})();
   tick(YAHOO_LINGER_MS - 1);
-  const leave = hub.subscribe(['AAPL'], () => {});
+  const leave = hub.subscribe('user', ['AAPL'], () => {});
   tick(YAHOO_LINGER_MS);
   assert.equal(sockets.length, 1);
   assert.equal(sockets[0]!.closed, false);
@@ -145,7 +147,7 @@ test('the socket outlives a reload and closes when nobody comes back', (context)
 
 test('a closed or silent socket is replaced and asked for the same symbols', (context) => {
   const { hub, sockets, tick } = createHub(context);
-  hub.subscribe(['AAPL'], () => {});
+  hub.subscribe('user', ['AAPL'], () => {});
   sockets[0]!.onopen!();
   tick(YAHOO_RESUBSCRIBE_MS);
   assert.equal(sockets[0]!.sent.length, 2);
@@ -165,10 +167,85 @@ test('a closed or silent socket is replaced and asked for the same symbols', (co
   assert.equal(sockets.length, 3);
 });
 
+test('a provider that answers once and hangs up each time is backed off and reported too', (context) => {
+  const { hub, sockets, tick } = createHub(context);
+  const stderr = context.mock.method(process.stderr, 'write', () => true);
+  hub.subscribe('user', ['AAPL'], () => {});
+  for (let second = 0; second < 600; second += 1) {
+    const socket = sockets.at(-1)!;
+    if (!socket.closed) {
+      socket.onopen!();
+      socket.trade('BTC-USD', 46_867);
+      socket.onclose!();
+    }
+    tick(1_000);
+  }
+  assert.ok(sockets.length < 20, `${sockets.length} connections in 10 minutes`);
+  const reports = stderr.mock.calls.filter(({ arguments: [line] }) =>
+    String(line).includes('stock_ticks_unavailable'),
+  );
+  assert.equal(reports.length, 1);
+});
+
+const createIds = (prefix: string, length: number) =>
+  Array.from({ length }, (_, index) => `${prefix}${index}`);
+
+test('one account cannot take the symbols of the others', (context) => {
+  const { hub, sockets } = createHub(context);
+  const leaves = [0, 1, 2, 3, 4].map((stream) =>
+    hub.subscribe('greedy', createIds(`A${stream}X`, 200), () => {}),
+  );
+  const ticks: StockTick[] = [];
+  hub.subscribe('other', ['AAPL'], (tick) => ticks.push(tick));
+  sockets[0]!.onopen!();
+  const [{ subscribe: asked }] = sockets[0]!.sent as [{ subscribe: string[] }];
+  assert.equal(asked.length, 1 + MAX_SYMBOLS_PER_VIEWER + 1);
+  sockets[0]!.trade('AAPL', 187.42);
+  assert.equal(ticks.length, 1);
+
+  // The same list in several tabs counts once, and a closed stream gives its share back.
+  for (const leave of leaves) leave();
+  hub.subscribe('greedy', createIds('B', 200), () => {});
+  hub.subscribe('greedy', createIds('B', 200), () => {});
+  hub.subscribe('greedy', createIds('C', 100), () => {});
+  const added = sockets[0]!.sent.slice(1) as Array<{ subscribe?: string[] }>;
+  assert.equal(added.flatMap(({ subscribe }) => subscribe ?? []).length, 300);
+});
+
+test('a symbol past the ceiling waits for room and keeps the socket open', (context) => {
+  const { hub, sockets, tick } = createHub(context);
+  const stderr = context.mock.method(process.stderr, 'write', () => true);
+  const leaves = [0, 1, 2, 3].map((viewer) =>
+    hub.subscribe(`viewer-${viewer}`, createIds(`A${viewer}X`, 250), () => {}),
+  );
+  const ticks: StockTick[] = [];
+  const leave = hub.subscribe('late', ['AAPL'], (received) => ticks.push(received));
+  sockets[0]!.onopen!();
+  const readLastRequest = () => (sockets.at(-1)!.sent.at(-1) as { subscribe: string[] }).subscribe;
+  assert.equal(readLastRequest().length, 1 + MAX_UPSTREAM_SYMBOLS);
+  assert.equal(readLastRequest().includes('AAPL'), false);
+  assert.equal(
+    stderr.mock.calls.filter(({ arguments: [line] }) => String(line).includes('stock_ticks_full'))
+      .length,
+    1,
+  );
+
+  for (const leaveEarly of leaves) leaveEarly();
+  tick(YAHOO_RESUBSCRIBE_MS);
+  assert.deepEqual(readLastRequest(), ['BTC-USD', 'AAPL']);
+  sockets[0]!.trade('AAPL', 187.42);
+  tick(YAHOO_LINGER_MS);
+  assert.equal(sockets[0]!.closed, false);
+  assert.equal(ticks.length, 1);
+  leave();
+  tick(YAHOO_LINGER_MS);
+  assert.equal(sockets[0]!.closed, true);
+});
+
 test('failed connections back off to one a minute and are reported once', (context) => {
   const { hub, sockets, tick } = createHub(context);
   const stderr = context.mock.method(process.stderr, 'write', () => true);
-  hub.subscribe(['AAPL'], () => {});
+  hub.subscribe('user', ['AAPL'], () => {});
   for (let attempt = 0; attempt < 12; attempt += 1) {
     sockets.at(-1)!.onerror!();
     tick(60_000);
@@ -267,6 +344,9 @@ test('streams are limited per account without a client address, and per process'
   for (let stream = 0; stream < 6; stream += 1) open.push(await get('AAPL', 'user-limit'));
   assert.ok(open.every(({ status }) => status === 200));
   assert.equal((await get('AAPL', 'user-limit')).status, 429);
+  await open.shift()!.body!.cancel();
+  open.push(await get('AAPL', 'user-limit'));
+  assert.equal(open.at(-1)!.status, 200, 'a closed stream gives its slot back at once');
 
   for (let stream = 6; stream < 500; stream += 1) {
     open.push(await get('AAPL', `user-${Math.floor(stream / 5)}`));
@@ -306,16 +386,20 @@ test('the route sends the newest trade by its own time, per symbol and session',
     { symbol: 'BRK.B', price: 501.5, time: TIME, session: 'regular' },
   ]);
 
-  // In a later batch too, and for trades that queued while the reader was not taking any.
+  // Older than what an earlier batch sent: nothing to send.
   socket.trade('AAPL', 99, 1, TIME + 1_500);
+  flush();
+  // The reader takes nothing now: one batch waits for it, and the rest collapse into the newest.
   socket.trade('AAPL', 104, 1, TIME + 6_000);
   flush();
   socket.trade('AAPL', 106, 1, TIME + 8_000);
   socket.trade('AAPL', 105, 1, TIME + 7_000);
   flush();
+  socket.trade('AAPL', 107, 1, TIME + 9_000);
+  flush();
   assert.deepEqual((await read()).map(({ price }) => price), [104]);
   flush();
-  assert.deepEqual((await read()).map(({ price }) => price), [106]);
+  assert.deepEqual((await read()).map(({ price }) => price), [107]);
   await cancel();
   assert.deepEqual(socket.sent.at(-1), { unsubscribe: ['AAPL', 'BRK-B'] });
 });
@@ -325,7 +409,7 @@ test('a trade dated in the future is dropped', (context) => {
   const socket = new FakeSocket();
   const hub = createYahooTickHub({ socketFactory: () => socket });
   const ticks: StockTick[] = [];
-  const leave = hub.subscribe(['AAPL'], (tick) => ticks.push(tick));
+  const leave = hub.subscribe('user', ['AAPL'], (tick) => ticks.push(tick));
   socket.trade('AAPL', 200, 1, TIME + 3_600_000);
   socket.trade('AAPL', 101, 1, TIME + 1_000);
   assert.deepEqual(ticks.map(({ price }) => price), [101]);

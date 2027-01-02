@@ -1,4 +1,4 @@
-import type { MarketSession } from '../components/market-session';
+import type { MarketSession } from '../types/market';
 import type { StockSnapshot } from './stock-tick-merger';
 
 interface StockSnapshotTicker {
@@ -24,7 +24,7 @@ export interface StockSnapshotAnswer {
 }
 
 export interface StockSnapshotRequest {
-  /** Epoch ms; dates an answer of a server that does not date it itself. */
+  /** Epoch ms; dates an answer of an older server, which does not date it itself. */
   requestedAt: number;
   hasExtended: boolean;
 }
@@ -43,7 +43,8 @@ export const readStockSnapshots = (
         symbol,
         previousClose: ticker.previousClose ?? Number.NaN,
         quoteTime: ticker.quoteTime ?? null,
-        asOf: ticker.asOf ?? requestedAt,
+        // The browser's clock can be behind: an answer is never older than the trade in it.
+        asOf: ticker.asOf ?? Math.max(requestedAt, ticker.quoteTime ?? 0),
         hasExtended,
         quote: {
           last: ticker.lastPrice,
