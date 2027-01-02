@@ -212,6 +212,35 @@ test('one account cannot take the symbols of the others', (context) => {
   assert.equal(added.flatMap(({ subscribe }) => subscribe ?? []).length, 300);
 });
 
+test("a symbol past the account's allowance waits for another of its streams to close", (context) => {
+  const { hub, sockets, tick } = createHub(context);
+  const leaveFirst = hub.subscribe('user', createIds('A', 200), () => {});
+  const leaveSecond = hub.subscribe('user', createIds('B', 100), () => {});
+  const ticks: string[] = [];
+  const third = createIds('C', 200);
+  const leaveThird = hub.subscribe('user', third, ({ symbol }) => ticks.push(symbol));
+  const leaveFourth = hub.subscribe('user', ['D0'], () => {});
+  sockets[0]!.onopen!();
+  const readLastRequest = () => (sockets[0]!.sent.at(-1) as { subscribe: string[] }).subscribe;
+  assert.equal(readLastRequest().some((id) => id.startsWith('C') || id === 'D0'), false);
+
+  // A waiting stream that closes leaves the queue.
+  leaveFourth();
+  leaveFirst();
+  leaveSecond();
+  tick(YAHOO_RESUBSCRIBE_MS);
+  assert.deepEqual(readLastRequest(), ['BTC-USD', ...third]);
+  tick(YAHOO_LINGER_MS);
+  assert.equal(sockets[0]!.closed, false);
+  sockets[0]!.trade('C199', 1);
+  assert.deepEqual(ticks, ['C199']);
+
+  leaveThird();
+  assert.deepEqual(sockets[0]!.sent.at(-1), { unsubscribe: third });
+  tick(YAHOO_LINGER_MS);
+  assert.equal(sockets[0]!.closed, true);
+});
+
 test('a symbol past the ceiling waits for room and keeps the socket open', (context) => {
   const { hub, sockets, tick } = createHub(context);
   const stderr = context.mock.method(process.stderr, 'write', () => true);

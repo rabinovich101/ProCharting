@@ -233,12 +233,9 @@ export async function GET(request: Request) {
 
   const redisCached = await redisJsonCache.get<Ticker24Entry[]>(`stocks:snapshots:${key}`);
   if (redisCached) {
-    setBoundedCacheEntry(
-      cache,
-      key,
-      { expiresAt: now + CACHE_MS, entries: redisCached },
-      CACHE_MAX_ENTRIES,
-    );
+    // Kept for the rest of its 15s, not for another 15s from here.
+    const expiresAt = (redisCached[0]?.asOf ?? 0) + CACHE_MS;
+    setBoundedCacheEntry(cache, key, { expiresAt, entries: redisCached }, CACHE_MAX_ENTRIES);
     return answerTickers(redisCached);
   }
 

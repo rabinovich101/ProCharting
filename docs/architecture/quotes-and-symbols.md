@@ -178,7 +178,7 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
 - **One upstream.** `yahooTickHub` (`app/api/stocks/ticks/yahoo-ticks.ts`) holds one socket per app
   process for the union of its viewers' symbols, opens it for the first viewer and closes it 30 s
   after the last. It asks for 1,000 symbols at most; later ones wait for room, and `stock_ticks_full`
-  is logged. It repeats the subscription every 15 s, as the yfinance client
+  is logged. An account's symbols past its 300 wait for another of its streams to close. It repeats the subscription every 15 s, as the yfinance client
   does, and always asks for `BTC-USD` too: stocks are silent all weekend, so 60 s without any trade
   means a dead socket, which is replaced with 1 s to 60 s backoff. Only a connection that lasted 30 s
   ends the backoff. Four failures in a row log `stock_ticks_unavailable`.
@@ -190,7 +190,8 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
 - **Merging** (`features/chart/lib/stock-tick-merger.ts`, in the browser) goes through every stock
   snapshot poll, also while the feed is off:
   - The regular figures come from the answer with the newest `quoteTime`, then the newest `asOf` (when
-    the server asked Yahoo). An older answer changes neither the streamed nor the polled quote.
+    the server asked Yahoo; a server from before `asOf` is believed in order of arrival). An older
+    answer changes neither the streamed nor the polled quote.
   - The session comes from the answer with the newest `asOf`. The extended price is dated on its own,
     because the selected symbol's poll does not ask for it; it is dropped when no new answer has
     brought it for 2 min.
@@ -200,7 +201,7 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
   - A trade counts only while the snapshot is in the same session and, for a regular one, the last
     regular trade is at most 30 min older. The opening trade therefore waits for the poll that brings
     the new previous close.
-- **Fallback.** A poll answer can be 70 s old, so a trade outranks it for 80 s (`STOCK_TICK_HOLD_MS`)
+- **Fallback.** A poll answer can be over a minute old, so a trade outranks it for 80 s (`STOCK_TICK_HOLD_MS`)
   unless the answer has a later one. Then, or when no new answer has confirmed the snapshot for 2 min,
   the row goes back to the poll. A 5 s sweep does this without waiting for a poll or a trade.
   Symbols off the list are forgotten.

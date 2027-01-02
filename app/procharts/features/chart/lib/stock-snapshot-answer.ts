@@ -23,17 +23,15 @@ export interface StockSnapshotAnswer {
   tickers: readonly StockSnapshotTicker[];
 }
 
-export interface StockSnapshotRequest {
-  /** Epoch ms; dates an answer of an older server, which does not date it itself. */
-  requestedAt: number;
-  hasExtended: boolean;
-}
-
-/** Keys the answer by chart symbol and leaves out rows nobody asked for. */
+/**
+ * Keys the answer by chart symbol and leaves out rows nobody asked for.
+ *
+ * @param hasExtended Whether the request asked for the extended-hours change.
+ */
 export const readStockSnapshots = (
   { tickers }: StockSnapshotAnswer,
   symbolByTicker: ReadonlyMap<string, string>,
-  { requestedAt, hasExtended }: StockSnapshotRequest,
+  hasExtended: boolean,
 ): StockSnapshot[] =>
   tickers.flatMap((ticker) => {
     const symbol = symbolByTicker.get(ticker.symbol);
@@ -43,8 +41,7 @@ export const readStockSnapshots = (
         symbol,
         previousClose: ticker.previousClose ?? Number.NaN,
         quoteTime: ticker.quoteTime ?? null,
-        // The browser's clock can be behind: an answer is never older than the trade in it.
-        asOf: ticker.asOf ?? Math.max(requestedAt, ticker.quoteTime ?? 0),
+        asOf: ticker.asOf ?? null,
         hasExtended,
         quote: {
           last: ticker.lastPrice,

@@ -114,6 +114,14 @@ interface Subscriber {
   onTick: (tick: StockTick) => void;
 }
 
+/** One account's streams in this process. */
+interface Viewer {
+  /** How many of its streams ask for each id. */
+  idCounts: Map<string, number>;
+  /** Past the account's allowance: admitted when another of its streams closes. */
+  waiting: Set<Subscriber>;
+}
+
 const readPricing = (raw: unknown): YahooTick | null => {
   if (typeof raw !== 'string') return null;
   try {
@@ -139,7 +147,7 @@ export const createYahooTickHub = ({
 }: { socketFactory?: () => YahooSocket; random?: () => number } = {}) => {
   // In order of arrival: the first MAX_UPSTREAM_SYMBOLS are asked for, the rest wait.
   const subscribersById = new Map<string, Set<Subscriber>>();
-  const idCountsByViewer = new Map<string, Map<string, number>>();
+  const viewers = new Map<string, Viewer>();
   let openedAt = 0;
   let isFullReported = false;
   let socket: YahooSocket | null = null;
@@ -222,35 +230,22 @@ export const createYahooTickHub = ({
     watchSilence();
   }
 
-  /**
-   * Calls `onTick` for every trade in `symbols` until the returned function is called.
-   *
-   * @param viewer The account behind the stream; its streams share one allowance of symbols.
-   */
-  const subscribe = (
-    viewer: string,
-    symbols: readonly string[],
-    onTick: (tick: StockTick) => void,
-  ) => {
-    clearTimeout(lingerTimer);
-    const idCounts = idCountsByViewer.get(viewer) ?? new Map<string, number>();
-    idCountsByViewer.set(viewer, idCounts);
+  /** Registers the waiting subscribers the allowance has room for; returns the ids new to us. */
+  const admit = ({ idCounts, waiting }: Viewer): string[] => {
     const added: string[] = [];
-    const entries: Array<[string, Subscriber]> = [];
-    for (const symbol of symbols) {
-      const id = toYahooTickId(symbol);
+    for (const subscriber of waiting) {
+      const id = toYahooTickId(subscriber.symbol);
       const idCount = idCounts.get(id) ?? 0;
       if (idCount === 0 && idCounts.size >= MAX_SYMBOLS_PER_VIEWER) continue;
+      waiting.delete(subscriber);
       idCounts.set(id, idCount + 1);
-      let subscribers = subscribersById.get(id);
-      if (!subscribers) {
-        subscribers = new Set();
-        subscribersById.set(id, subscribers);
-        if (subscribersById.size <= MAX_UPSTREAM_SYMBOLS) added.push(id);
+      const subscribers = subscribersById.get(id);
+      if (subscribers) {
+        subscribers.add(subscriber);
+        continue;
       }
-      const subscriber = { symbol, onTick };
-      subscribers.add(subscriber);
-      entries.push([id, subscriber]);
+      subscribersById.set(id, new Set([subscriber]));
+      if (subscribersById.size <= MAX_UPSTREAM_SYMBOLS) added.push(id);
     }
     if (subscribersById.size > MAX_UPSTREAM_SYMBOLS && !isFullReported) {
       isFullReported = true;
@@ -258,24 +253,47 @@ export const createYahooTickHub = ({
         limit: MAX_UPSTREAM_SYMBOLS,
       });
     }
+    return added;
+  };
+
+  /**
+   * Calls `onTick` for every trade in `symbols` until the returned function is called.
+   *
+   * @param account Its streams share one allowance of symbols.
+   */
+  const subscribe = (
+    account: string,
+    symbols: readonly string[],
+    onTick: (tick: StockTick) => void,
+  ) => {
+    clearTimeout(lingerTimer);
+    const viewer = viewers.get(account) ?? { idCounts: new Map(), waiting: new Set() };
+    viewers.set(account, viewer);
+    const { idCounts, waiting } = viewer;
+    const own = symbols.map((symbol): Subscriber => ({ symbol, onTick }));
+    for (const subscriber of own) waiting.add(subscriber);
+    const added = admit(viewer);
     if (!socket && reconnectTimer === undefined) connect();
     else send('subscribe', added);
 
     return () => {
       const removed: string[] = [];
-      for (const [id, subscriber] of entries.splice(0)) {
+      for (const subscriber of own.splice(0)) {
+        if (waiting.delete(subscriber)) continue;
+        const id = toYahooTickId(subscriber.symbol);
         const idCount = idCounts.get(id) ?? 0;
         if (idCount > 1) idCounts.set(id, idCount - 1);
         else idCounts.delete(id);
         const subscribers = subscribersById.get(id);
-        if (!subscribers?.delete(subscriber) || subscribers.size > 0) continue;
+        subscribers?.delete(subscriber);
+        if (subscribers?.size !== 0) continue;
         subscribersById.delete(id);
         if (id !== KEEPALIVE_ID) removed.push(id);
       }
-      if (idCounts.size === 0 && idCountsByViewer.get(viewer) === idCounts) {
-        idCountsByViewer.delete(viewer);
-      }
       send('unsubscribe', removed);
+      // The next repeat of the subscription asks for what this lets in.
+      admit(viewer);
+      if (idCounts.size === 0 && viewers.get(account) === viewer) viewers.delete(account);
       if (subscribersById.size > 0) return;
       isFullReported = false;
       clearTimeout(lingerTimer);

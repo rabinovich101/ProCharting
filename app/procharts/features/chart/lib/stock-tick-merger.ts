@@ -3,9 +3,9 @@ import type { WatchlistQuote } from '../types/watchlist';
 import type { LiveQuoteStore } from './live-quote-store';
 
 /**
- * How long a trade outranks the poll. A poll answer can be 70s old (two 15s server caches, and a
- * batch turn of up to 40s), so a stock that goes quiet after a trade would otherwise step back to
- * the price before it.
+ * How long a trade outranks the poll. A poll answer can be over a minute old (a 15s server cache
+ * that starts after a load of up to 8s, and a batch turn of up to 40s), so a stock that goes quiet
+ * after a trade would otherwise step back to the price before it.
  */
 export const STOCK_TICK_HOLD_MS = 80_000;
 /**
@@ -30,8 +30,12 @@ export interface StockSnapshot {
   previousClose: number;
   /** Epoch ms of the last regular trade, or null when the provider did not date it. */
   quoteTime: number | null;
-  /** Epoch ms the server asked the provider. Orders answers that overlap or come from a cache. */
-  asOf: number;
+  /**
+   * Epoch ms the server asked the provider. Orders answers that overlap or come from a cache. Null
+   * from an older server: the browser's clock cannot stand in for it, so such answers count in the
+   * order they arrive.
+   */
+  asOf: number | null;
   /** Whether the poll asked for the extended-hours change; without it a missing one says nothing. */
   hasExtended: boolean;
 }
@@ -49,14 +53,14 @@ interface SymbolState {
   vouchedAt: number;
   /** The session and extended price, from the newest poll whatever its regular trade. */
   session: WatchlistQuote['session'];
-  sessionAsOf: number;
+  sessionAsOf: StockSnapshot['asOf'];
   /** `percent` is the provider's own, valid against `last`. */
   polledExtended: { price: number; percent: number; last: number } | null;
   /**
    * Dates `polledExtended` apart from the session: the selected symbol's poll does not ask for
    * the extended change, and must not outdate the list's answer that has it.
    */
-  extendedAsOf: number;
+  extendedAsOf: StockSnapshot['asOf'];
   extendedVouchedAt: number;
   /**
    * Regular trades `regular` does not contain yet, oldest first: the newest one, and the earlier
@@ -83,6 +87,9 @@ export interface StockTickMerger {
 
 const isExtendedSession = (session: WatchlistQuote['session']) =>
   session === 'pre' || session === 'post';
+
+const isLater = (asOf: StockSnapshot['asOf'], held: StockSnapshot['asOf']) =>
+  asOf === null || held === null || asOf > held;
 
 const isSnapshotContaining = ({ regular, session }: SymbolState, trade: Trade) =>
   regular.quoteTime !== null &&
@@ -224,7 +231,7 @@ export const createStockTickMerger = (
 
   const applyRegularFigures = (state: SymbolState, snapshot: StockSnapshot) => {
     const held = state.regular;
-    const isNewAnswer = snapshot.asOf > held.asOf;
+    const isNewAnswer = isLater(snapshot.asOf, held.asOf);
     if (isVouched(state)) {
       // Two caches and a lagging provider can answer with yesterday's close after today's open.
       if (held.quoteTime !== null && (snapshot.quoteTime ?? 0) < held.quoteTime) return;
@@ -241,7 +248,7 @@ export const createStockTickMerger = (
 
   const applySession = (state: SymbolState, { asOf, hasExtended, quote }: StockSnapshot) => {
     const { last, session, extendedChangePercent: percent } = quote;
-    if (asOf >= state.sessionAsOf) {
+    if (isLater(asOf, state.sessionAsOf) || asOf === state.sessionAsOf) {
       state.sessionAsOf = asOf;
       if (session !== state.session) {
         state.session = session;
@@ -249,8 +256,9 @@ export const createStockTickMerger = (
         state.polledExtended = null;
       }
     }
-    if (hasExtended && session === state.session && asOf >= state.extendedAsOf) {
-      if (asOf > state.extendedAsOf) state.extendedVouchedAt = now();
+    const isNewExtended = isLater(asOf, state.extendedAsOf);
+    if (hasExtended && session === state.session && (isNewExtended || asOf === state.extendedAsOf)) {
+      if (isNewExtended) state.extendedVouchedAt = now();
       state.extendedAsOf = asOf;
       state.polledExtended =
         percent === undefined ? null : { price: last * (1 + percent / 100), percent, last };
@@ -264,7 +272,9 @@ export const createStockTickMerger = (
       for (const received of polled) {
         const { symbol, quoteTime, asOf, previousClose } = received;
         const isDated =
-          quoteTime !== null && quoteTime <= asOf + MAX_QUOTE_LEAD_MS && previousClose > 0;
+          quoteTime !== null &&
+          (asOf === null || quoteTime <= asOf + MAX_QUOTE_LEAD_MS) &&
+          previousClose > 0;
         const snapshot = isDated ? received : { ...received, quoteTime: null };
         let state = states.get(symbol);
         if (state) {

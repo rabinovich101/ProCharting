@@ -186,6 +186,7 @@ after(() => {
 
 const { GET } = await import('../app/api/stocks/snapshots/route.ts');
 const { flushSnapshotFailureSummary } = await import('../app/api/stocks/snapshot-failures.ts');
+const { redisJsonCache } = await import('../lib/redis-cache.ts');
 
 const snapshots = async (query: string) => {
   requestedUrls.length = 0;
@@ -1081,6 +1082,27 @@ test('Ext% is measured from the Last beside it, not from the close in the shared
   const [ticker] = await snapshots('symbols=MOVED&extended=1');
   assert.equal(ticker!.lastPrice, 306);
   assert.equal((ticker!.extendedChangePercent as number).toFixed(4), '2.0098');
+});
+
+test('an answer from the shared cache is kept for the rest of its 15s, not for another 15', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const shared = new Map<string, { expiresAt: number; value: unknown }>();
+  context.mock.method(redisJsonCache, 'get', async (key: string) => {
+    const entry = shared.get(key);
+    return entry && entry.expiresAt > Date.now() ? entry.value : null;
+  });
+  // Redis starts its 15s when the answer is stored, here 2s after Yahoo was asked.
+  context.mock.method(redisJsonCache, 'set', async (key: string, value: unknown, ttl: number) => {
+    shared.set(key, { expiresAt: Date.now() + 2_000 + ttl, value });
+  });
+  const [first] = await snapshots('symbols=SHARED');
+  context.mock.timers.tick(15_500);
+  const [fromRedis] = await snapshots('symbols=SHARED');
+  assert.equal(requestedUrls.length, 0);
+  assert.equal(fromRedis!.asOf, first!.asOf);
+  context.mock.timers.tick(5_000);
+  const [second] = await snapshots('symbols=SHARED');
+  assert.ok((second!.asOf as number) > (first!.asOf as number));
 });
 
 test('batches of one list keep their own cached answers', async () => {

@@ -711,7 +711,6 @@ import { useLiveQuoteStream } from '@/features/chart/lib/use-live-quotes';
 import {
   readStockSnapshots,
   type StockSnapshotAnswer,
-  type StockSnapshotRequest,
 } from '@/features/chart/lib/stock-snapshot-answer';
 import {
   createSnapshotBatches,
@@ -3876,8 +3875,8 @@ function ChartWorkspaceContent() {
 
   /** Shows one answer of the snapshot route; an older answer than the last one changes nothing. */
   const showStockSnapshots = useCallback(
-    (data: StockSnapshotAnswer, symbolByTicker: ReadonlyMap<string, string>, request: StockSnapshotRequest) => {
-      const snapshots = readStockSnapshots(data, symbolByTicker, request);
+    (data: StockSnapshotAnswer, symbolByTicker: ReadonlyMap<string, string>, hasExtended: boolean) => {
+      const snapshots = readStockSnapshots(data, symbolByTicker, hasExtended);
       const quotes = stockTicks.applySnapshots(snapshots);
       setWatchlistQuotes((current) => ({ ...current, ...Object.fromEntries(quotes) }));
     },
@@ -3904,7 +3903,6 @@ function ChartWorkspaceContent() {
     let cancelled = false;
     const loadStockQuotes = async (symbols: readonly string[]) => {
       try {
-        const requestedAt = Date.now();
         const symbolByTicker = new Map(symbols.map((symbol) => [stripExchangePrefix(symbol), symbol]));
         const tickers = Array.from(symbolByTicker.keys()).join(',');
         const response = await fetch(
@@ -3915,7 +3913,7 @@ function ChartWorkspaceContent() {
         if (cancelled || !Array.isArray(data?.tickers)) return;
 
         setHasStockTicks(data.ticks === true);
-        showStockSnapshots(data, symbolByTicker, { requestedAt, hasExtended: watchlistExtendedHours });
+        showStockSnapshots(data, symbolByTicker, watchlistExtendedHours);
       } catch {
         // Keep the previous quotes on transient network errors.
       }
@@ -5174,17 +5172,13 @@ function ChartWorkspaceContent() {
         const endpoint = isYahooFinanceVenue(venue)
           ? `${STOCK_SNAPSHOTS_ENDPOINT}?symbols=${ticker}`
           : `/api/crypto/quotes?venue=${venue}&symbols=${ticker}`;
-        const requestedAt = Date.now();
         const response = await fetch(endpoint);
         if (!response.ok) return;
         const data = await response.json();
         const entry = Array.isArray(data?.tickers) ? data.tickers[0] : null;
         if (cancelled || !entry) return;
         if (isYahooFinanceVenue(venue)) {
-          showStockSnapshots({ tickers: [entry] }, new Map([[entry.symbol, activeSymbol]]), {
-            requestedAt,
-            hasExtended: false,
-          });
+          showStockSnapshots({ tickers: [entry] }, new Map([[entry.symbol, activeSymbol]]), false);
           return;
         }
 

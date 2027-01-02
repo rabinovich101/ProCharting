@@ -316,7 +316,7 @@ test('an undated answer is ordered by when it was asked', (context) => {
   );
 });
 
-const readAnswer = (ticker: object, requestedAt: number, hasExtended = true) =>
+const readAnswer = (ticker: object, hasExtended = true) =>
   readStockSnapshots(
     {
       tickers: [
@@ -337,27 +337,47 @@ const readAnswer = (ticker: object, requestedAt: number, hasExtended = true) =>
       ],
     },
     new Map([['AAPL', SYMBOL]]),
-    { requestedAt, hasExtended },
+    hasExtended,
   );
 
 test('a cached answer requested later is still the older one', (context) => {
   const { applySnapshots } = start(context, et('20:00:05'));
-  const closed = readAnswer({ session: 'closed', asOf: et('20:00:02') }, et('20:00:01'));
+  const closed = readAnswer({ session: 'closed', asOf: et('20:00:02') });
   assert.equal(closed.length, 1);
   assert.ok(Number.isNaN(closed[0]!.quote.high));
   applySnapshots(closed);
   const cached = { session: 'post', asOf: et('19:59:50'), extendedChangePercent: 3 };
-  const shown = applySnapshots(readAnswer(cached, et('20:00:04'))).get(SYMBOL)!;
+  const shown = applySnapshots(readAnswer(cached)).get(SYMBOL)!;
   assert.equal(shown.session, 'closed');
   assert.equal(shown.extendedChangePercent, undefined);
 });
 
-test('an older server, which does not date its answers, is believed by a slow browser clock', (context) => {
-  const { applySnapshots } = start(context, et('10:00:00'));
-  const first = { session: 'regular', quoteTime: et('10:05:00'), asOf: et('10:05:01') };
-  applySnapshots(readAnswer(first, et('10:00:00')));
-  const undated = { session: 'regular', quoteTime: et('10:05:10'), lastPrice: 101 };
-  assert.equal(applySnapshots(readAnswer(undated, et('10:00:05'))).get(SYMBOL)!.last, 101);
+test('an older server, which does not date its answers, is believed whatever the browser clock says', (context) => {
+  // A release is rolled back, and later deployed again, under an open tab.
+  for (const clockErrorMs of [-3_600_000, -600_000, 0, 3_600_000]) {
+    const { applySnapshots, wait } = start(context, et('16:00:30') + clockErrorMs);
+    const row = { session: 'post', quoteTime: et('16:00:01') };
+    const show = (ticker: object) => applySnapshots(readAnswer({ ...row, ...ticker })).get(SYMBOL)!;
+    show({ asOf: et('16:00:30'), lastPrice: 100, extendedChangePercent: 1 });
+    for (let polled = 1; polled <= 60; polled += 1) {
+      wait(5_000);
+      const shown = show({ lastPrice: 102, extendedChangePercent: polled });
+      assert.equal(shown.last, 102, 'the corrected close has the same date');
+      assert.equal(shown.extendedChangePercent, polled);
+    }
+    assert.equal(show({ session: 'closed', lastPrice: 102 }).session, 'closed');
+    const redeployed = show({ asOf: et('20:10:00'), session: 'closed', lastPrice: 103 });
+    assert.equal(redeployed.last, 103);
+    context.mock.timers.reset();
+  }
+});
+
+test('an undated answer still does not step back to an earlier trade', (context) => {
+  const { applySnapshots } = start(context);
+  const row = { session: 'regular', quoteTime: et('10:00:10'), lastPrice: 105 };
+  applySnapshots(readAnswer(row));
+  const late = { ...row, quoteTime: et('10:00:05'), lastPrice: 101 };
+  assert.equal(applySnapshots(readAnswer(late)).get(SYMBOL)!.last, 105);
 });
 
 test('the day range survives a provider that stops dating its answers forward', (context) => {
