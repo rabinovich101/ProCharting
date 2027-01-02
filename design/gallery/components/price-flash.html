@@ -15,8 +15,6 @@
     font-size: var(--type-control-size);
     font-weight: var(--type-input-weight);
   }
-  .num.up { color: var(--positive); }
-  .num.down { color: var(--negative); }
   .live-panel { display: grid; gap: 10px; }
 </style>
 </head>
@@ -27,79 +25,87 @@
   </header>
 
   <section class="spec-section">
-    <h2>the flash, frozen at its first frame</h2>
+    <h2>one change, frozen at each step</h2>
     <div class="live-panel">
       <div class="num-row">
+        <span class="label">first paint</span>
+        <span class="num"><span class="pc-flash">46,931.39</span></span>
+        <span class="spec-tag">the cell's own ink</span>
+      </div>
+      <div class="num-row">
         <span class="label">tick up</span>
-        <span class="num up"><span class="pc-flash is-peak-up">64,772.10</span></span>
-        <span class="spec-tag">22% --positive → transparent</span>
+        <span class="num"><span class="pc-flash is-up is-lit">46,9<span class="tail">43.96</span></span></span>
+        <span class="spec-tag">whole number --positive, 500ms</span>
+      </div>
+      <div class="num-row">
+        <span class="label">settled up</span>
+        <span class="num"><span class="pc-flash is-up">46,9<span class="tail">43.96</span></span></span>
+        <span class="spec-tag">changed digits keep it</span>
       </div>
       <div class="num-row">
         <span class="label">tick down</span>
-        <span class="num down"><span class="pc-flash is-peak-down">64,713.40</span></span>
-        <span class="spec-tag">22% --negative → transparent</span>
+        <span class="num"><span class="pc-flash is-down is-lit">46,9<span class="tail">28.21</span></span></span>
+        <span class="spec-tag">whole number --negative, 500ms</span>
       </div>
       <div class="num-row">
-        <span class="label">at rest</span>
-        <span class="num up"><span class="pc-flash">64,772.10</span></span>
-        <span class="spec-tag">no box, no layout shift</span>
+        <span class="label">settled down</span>
+        <span class="num"><span class="pc-flash is-down">46,9<span class="tail">28.21</span></span></span>
+        <span class="spec-tag">until the next change</span>
       </div>
     </div>
-    <p class="spec-note">The tint is a background only — the number keeps whatever colour it already
-      had, so a flash never fights the up/down ink next to it. The box is <code>2px 4px</code> padding
-      with a matching negative margin and <code>radius-xs</code>, so it has a shape to fill without
-      moving anything. One pass of <code>--motion-flash</code> (520ms ease-out), then gone.</p>
+    <p class="spec-note">Ink only, as on TradingView: no background and no box, so nothing moves. The
+      tail starts at the first digit that differs from the previous price. It stays coloured until
+      the next change, also after the market closes.</p>
   </section>
 
   <section class="spec-section">
-    <h2>live — a watchlist ticking every ~1.2s</h2>
+    <h2>live — a watchlist ticking</h2>
     <div class="pc-panel" style="width: 300px;">
       <div class="pc-panel-header"><h3>Watchlist</h3></div>
-      <div class="pc-panel-row pc-session-row" data-tick="64772.10">
+      <div class="pc-panel-row pc-session-row" data-tick="46931.40">
         <span class="pc-session"></span><span>BTC</span>
-        <span class="num up"><span class="pc-flash js-price">64,772.10</span></span>
+        <span class="num"><span class="pc-flash js-price">46,931.40</span></span>
       </div>
-      <div class="pc-panel-row pc-session-row" data-tick="3390.60">
+      <div class="pc-panel-row pc-session-row" data-tick="1523.25">
         <span class="pc-session"></span><span>ETH</span>
-        <span class="num down"><span class="pc-flash js-price">3,390.60</span></span>
+        <span class="num"><span class="pc-flash js-price">1,523.25</span></span>
       </div>
-      <div class="pc-panel-row pc-session-row" data-tick="309.38">
-        <span class="pc-session pre" title="Pre-market">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
-            <path d="M1.2 9.6h9.6" /><path d="M3.5 9.6a2.5 2.5 0 0 1 5 0" /><path d="M6 1.3v1.4M2.4 2.9l1 1M9.6 2.9l-1 1" />
-          </svg>
-        </span><span>AAPL</span>
-        <span class="num up"><span class="pc-flash js-price">309.38</span></span>
+      <div class="pc-panel-row pc-session-row" data-tick="0.0436">
+        <span class="pc-session"></span><span>DOGE</span>
+        <span class="num"><span class="pc-flash js-price">0.04360</span></span>
       </div>
     </div>
-    <p class="spec-note">Rows flash on their own poll, never in lockstep — that staggering is what
-      reads as "live". Only quote surfaces get this: watchlist prices and the details quotes
-      (including the extended-hours one). The chart legend and the price-scale label are excluded —
-      they retick many times a second on crypto, where a flash is a strobe, not a signal. For the
-      same reason flashes never overlap: the charted symbol's row is fed by the live socket, so a
-      change arriving mid-flash is absorbed — the number updates, the animation is not restarted,
-      and the ceiling stays one flash per <code>--motion-flash</code>.
-      <code>prefers-reduced-motion: reduce</code> removes the animation entirely; the value still
-      updates.</p>
+    <p class="spec-note">Each row ticks when its own price changes, never in lockstep. Only quote
+      surfaces get this: the watchlist's Last and the details prices. The chart legend and the
+      price-scale label are excluded. <code>prefers-reduced-motion: reduce</code> drops the 500ms
+      step; the changed digits still take their colour.</p>
   </section>
 
 <script src="../preview.js"></script>
 <script>
-  // Demo only — the app drives the same classes from a value change, not a timer.
+  // Demo only — the app derives the same classes from a value change, not a timer.
   document.querySelectorAll('[data-tick]').forEach((row, index) => {
     const node = row.querySelector('.js-price');
     let value = Number(row.dataset.tick);
-    const decimals = value > 1000 ? 2 : 2;
+    let text = node.textContent;
+    let settle;
+    const digits = value < 1 ? 5 : 2;
     setInterval(() => {
-      const step = (Math.random() - 0.48) * (value * 0.0008);
-      const next = value + step;
-      const direction = next >= value ? 'is-up' : 'is-down';
+      const next = value * (1 + (Math.random() - 0.5) * 0.0006);
+      const nextText = next.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+      if (nextText === text) return;
+      let from = 0;
+      while (from < nextText.length && nextText[from] === text[from]) from += 1;
+      const tail = document.createElement('span');
+      tail.className = 'tail';
+      tail.textContent = nextText.slice(from);
+      node.replaceChildren(nextText.slice(0, from), tail);
+      node.className = `pc-flash js-price is-lit ${next > value ? 'is-up' : 'is-down'}`;
+      clearTimeout(settle);
+      settle = setTimeout(() => node.classList.remove('is-lit'), 500);
       value = next;
-      node.textContent = value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-      node.classList.remove('is-up', 'is-down');
-      void node.offsetWidth;
-      node.classList.add(direction);
-    }, 1200 + index * 370);
+      text = nextText;
+    }, 1000 + index * 370);
   });
 </script>
 </body>

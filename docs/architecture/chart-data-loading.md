@@ -201,6 +201,8 @@ Controls and shading: [chart-controls.md](chart-controls.md#extended-trading-hou
   hooks) but share `series-repair-registry.ts`, since diverging there lets a superseded repair
   commit over newer state and roll the pane back. Its `retire` drops only a still-registered repair,
   so a stale completion cannot evict its successor.
+- Binance USD-M futures stream from `fstream.binance.com/market/ws`. Plain `/ws` accepts a kline or
+  ticker subscription and then sends nothing (measured 2027-01-02); COIN-M still uses `/ws`.
 
 ## Series authority
 
@@ -227,7 +229,7 @@ Controls and shading: [chart-controls.md](chart-controls.md#extended-trading-hou
 ## Price contracts
 
 - **A series tail is not a live price.** Watchlist row, header and document title overlay
-  `liveLastBySymbol` on the polled quote, gated by `selectOpenBarClose` (the tail bar's interval is
+  `liveLastBySymbol` on the quote (polled, or streamed for the list's crypto rows), gated by `selectOpenBarClose` (the tail bar's interval is
   open by the calendar), because a pane can hold a settled-only tail. `selectFormingCandle` reads an
   unconfirmed pane's last closed bar as forming, so price display must use `selectOpenBarClose`.
 - **A live price is not a licence to rewrite a settled bar.** When a stream is silent the 5 s quote
@@ -240,7 +242,8 @@ Controls and shading: [chart-controls.md](chart-controls.md#extended-trading-hou
 
 - The paint loop and crypto flush ride `requestAnimationFrame`; `reconcileAllCryptoSeries` catches
   up on resume. Pollers and the replay clock use `visibility-aware-interval.ts` (hold while hidden,
-  keep cadence across hide/show); the Bybit heartbeat and SSE keepalive keep running.
+  keep cadence across hide/show); the chart's Bybit heartbeat and SSE keepalive
+  keep running. The watchlist's ticker sockets close on hide and reopen on show.
 - Oscillator row refs never schedule legend updates (that forms a render loop). Replacing the
   workspace-wide `chartDirtyRef` with per-pane invalidation is open in `todo.md`. Measurements:
   `docs/benchmarks/2026-09-12/fixes.md`.

@@ -130,7 +130,7 @@ There are two early-display paths: `openPaneSeries()` can synchronously seed sav
 | Crypto | `createCryptoWebSocketCoordinator()` → `handleCryptoCandle()` | Buffer by series and candle timestamp, then `flushPendingCryptoCandleFrames()` merges a frame batch. Same timestamp revises a candle; a newer timestamp appends one. |
 | Stocks and other Yahoo venues | `EventSource('/api/stocks/stream?...')` → `es.onmessage` | Validate canonical `bars` batches, match symbol/timeframe, apply `applyCanonicalStockCandle()`. An explicit `replaceFrom` removes the old suffix before applying replacement rows. |
 
-Crypto WebSocket addresses are `wss://stream.binance.com:9443/ws`, `wss://fstream.binance.com/ws`, `wss://dstream.binance.com/ws`, and `wss://stream.bybit.com/v5/public/{spot|linear|inverse}`. Binance subscribes to `<symbol>@kline_<timeframe>`; Bybit uses `kline.<interval>.<symbol>`.
+Crypto WebSocket addresses are `wss://stream.binance.com:9443/ws`, `wss://fstream.binance.com/market/ws`, `wss://dstream.binance.com/ws`, and `wss://stream.bybit.com/v5/public/{spot|linear|inverse}`. Binance subscribes to `<symbol>@kline_<timeframe>`; Bybit uses `kline.<interval>.<symbol>`.
 
 Stock SSE is a server polling relay: `loadCanonicalTail()` calls `fetchLakeCandlesResult()` for the subscribed timeframe and sends canonical changes. Separate status events establish live/degraded state; a bars payload alone is not freshness proof. The compatibility path for older relays accepts one-minute `bar` events and rolls them into the selected timeframe while keeping them degraded.
 

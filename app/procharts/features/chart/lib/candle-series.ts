@@ -396,9 +396,9 @@ export interface QuotePollRevisionOptions {
  * The series a silent stream should be repaired to from the venue quote poll, or `null`
  * when the poll has no standing to touch it.
  *
- * A venue's stream host can be unreachable for a whole network or region --
- * `fstream.binance.com` will complete a TLS handshake and then deliver nothing, so the
- * socket looks healthy while the price line silently stops. The quote poll does not share
+ * A venue's stream host can be unreachable for a whole network or region, or accept a
+ * subscription and then deliver nothing, so the socket looks healthy while the price line
+ * silently stops. The quote poll does not share
  * that failure mode, so a newest candle that has not moved for `QUOTE_FALLBACK_QUIET_POLLS`
  * polls while the poll disagrees is taken as an idle stream, and the poll drives the bar. A
  * live stream always wins: its ticks keep changing the close, so this never engages.

@@ -301,7 +301,6 @@
   /* Motion */
   --motion-fast: 120ms ease;
   --motion-ui: 160ms ease;
-  --motion-flash: 520ms ease-out; /* price tick flash — long enough to be caught */
   /* Skeleton sweep — the system's slowest motion on purpose: a flash is an event, a
    * skeleton is a condition. `linear` because a sweep that eases looks like it snags. */
   --motion-skeleton: 1400ms linear;

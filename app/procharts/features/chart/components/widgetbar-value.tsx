@@ -1,5 +1,7 @@
 import { Skeleton } from '@/components/ui/skeleton';
-import { WB_NO_VALUE } from '@/features/chart/lib/widgetbar-format';
+import { formatWbPrice, WB_NO_VALUE } from '@/features/chart/lib/widgetbar-format';
+import type { WatchlistQuote } from '@/features/chart/types/watchlist';
+import { PriceFlash } from './market-session';
 
 /**
  * One widget-bar value cell.
@@ -28,3 +30,23 @@ export const WbValue = ({
   ) : (
     <>{children}</>
   );
+
+/** A Last price cell: the same fork, and the price shows its last move (`PriceFlash`). */
+export const WbPrice = ({
+  pending,
+  quote,
+  symbol,
+  width,
+}: {
+  pending: boolean;
+  quote: WatchlistQuote | null;
+  symbol: string;
+  width: number;
+}) => {
+  const text = quote ? formatWbPrice(quote.last, symbol) : WB_NO_VALUE;
+  return pending && text === WB_NO_VALUE ? (
+    <Skeleton variant="text" width={width} height={11} />
+  ) : (
+    <PriceFlash value={quote?.last ?? null} text={text} />
+  );
+};

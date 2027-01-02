@@ -456,6 +456,11 @@ needs production access or a live session to confirm.
 - [ ] Verify the Session Volume Profile chart type on a stock (only BTCUSDT was checked), including
   a cold 1h page, and add a stock case to session-volume-profile.spec.ts. Source: Session volume
   profile chart type (2026-09-22), old log L12369.
+- [ ] Stream the watchlist's stock rows: they still poll every 5s behind a 15s server cache, while
+  TradingView ticks live. Source: Watchlist live ticks (2027-01-02).
+- [ ] Two e2e specs fail on main without a local Supabase: `stock-daily-change.spec.ts` and
+  `watchlist-previous-close.spec.ts` count the 500s of the unmocked `chart_alerts` reads as console
+  errors. Source: Watchlist live ticks (2027-01-02).
 - [ ] Audit the SKHYNIX watchlist daily % (likely BINANCE_FUTURES:SKHYNIXUSDT via api/crypto/quotes)
   against the provider and TradingView. Source: ALAB daily percentage investigation (2026-09-23),
   old log L828. (unconfirmed: left unverified by the ALAB audit)
@@ -1219,6 +1224,8 @@ needs production access or a live session to confirm.
 - [ ] Remove `lock: processLock` from both mobile Supabase clients (mobile-auth-client.ts:45,
   oauth-flow.ts:51) and rebuild the development client; its profile expired 2026-09-14. Source:
   Native iPhone development setup (2026-09-07), old log L2245.
+- [ ] Give the native watchlist the web's price flash and live crypto rows; it polls every 30s
+  (`use-watchlist-quotes.ts`). Source: Watchlist live ticks (2027-01-02).
 - [ ] Verify account-watchlist sync in the native build (library load, section order, refresh,
   account switching); it needs a working native tap or inspect path. Source: Account watchlist sync
   for mobile (2026-09-07), old log L2201.

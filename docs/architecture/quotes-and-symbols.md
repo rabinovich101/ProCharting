@@ -153,14 +153,13 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
 
 ## Price tick flash
 
-`PriceFlash` (`features/chart/components/market-session.tsx`) is a component, not a hook, so it
-works inside the watchlist row map. Used on watchlist row prices and right-bar details quotes; not
-on the chart legend or price-scale label, which retick many times a second on crypto. The first
-paint never flashes; a change during a running flash is absorbed (the socket-fed charted row would
-strobe). `PRICE_FLASH_MS` mirrors CSS `--motion-flash`; change them together. Only the opacity of
-`.price-flash::before` animates: Lightning CSS drops the `from` frame of a `color-mix()` keyframe,
-so a colour keyframe renders nothing. `prefers-reduced-motion: reduce` removes the flash. Spec:
-`design/DESIGN.md` → "Price flash", `design/gallery/components/price-flash.html`.
+`PriceFlash` (`features/chart/components/market-session.tsx`) colours a price the way TradingView's
+watchlist does: the whole number for `PRICE_FLASH_MS` (500ms), then only the digits that changed,
+until the next change. `lib/price-tick.ts` finds them. Used through `WbPrice` on the watchlist's
+Last (table, compact, Advanced view) and the details price, and directly on the extended-hours
+price; not on the chart legend or price-scale label. The first paint is plain, so the details prices
+take a `key` per symbol. A ticked price is two text runs: measure `.price-flash`, not its first text
+node. Spec: `design/DESIGN.md` → "Price flash", `design/gallery/components/price-flash.html`.
 
 ## Symbol search
 

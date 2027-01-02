@@ -74,7 +74,7 @@ test('numeric dividers pay the last column while Symbol pays the first value', a
     await row.hover();
     await row.locator('.wb-row-remove').click();
   }
-  await expect(page.locator('[data-watchlist-symbol="SOLUSDT"] .wb-col-last')).not.toHaveText('—');
+  await expect(page.locator('[data-watchlist-symbol="SOLUSDT"] .wb-col-last')).toHaveText(/\d/);
   await dragDivider(page, 'symbol', 100);
   const afterSymbol = await columnWidths(page);
   const afterSymbolTracks = tracks(afterSymbol.template);
@@ -86,7 +86,7 @@ test('numeric dividers pay the last column while Symbol pays the first value', a
   expect(afterSymbol.cells.slice(2)).toEqual(before.cells.slice(2));
   const priceBounds = await page.locator('.wb-row .wb-col-last').evaluateAll((cells) =>
     cells.map((cell) => {
-      const text = cell.querySelector('.price-flash')?.firstChild;
+      const text = cell.querySelector('.price-flash');
       if (!text) return null;
       const range = document.createRange();
       range.selectNodeContents(text);

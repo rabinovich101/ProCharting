@@ -160,8 +160,9 @@ export async function GET(request: Request) {
     await redisJsonCache.set(`crypto:quotes:${key}`, entries, CACHE_MS);
     return NextResponse.json({ tickers: entries });
   } catch {
-    // Serving the last good values beats blanking the watchlist on a blip.
-    if (cached) return NextResponse.json({ tickers: cached.entries });
+    // Serving the last good values beats blanking the watchlist on a blip. `stale` keeps them
+    // from replacing a streamed price that is newer.
+    if (cached) return NextResponse.json({ tickers: cached.entries, stale: true });
     return apiErrorResponse('Failed to fetch venue quotes.', 502);
   }
 }

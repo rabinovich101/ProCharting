@@ -553,6 +553,7 @@ jobs:
         npm run test:watchlist-columns &&
         npm run test:watchlist-symbols &&
         npm run test:watchlist-recents &&
+        npm run test:live-quotes &&
         npm run test:menu-viewport-fit &&
         npm run test:two-finger-double-tap &&
         npm run test:scanner-volume-zones &&
