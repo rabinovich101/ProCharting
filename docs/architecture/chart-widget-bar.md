@@ -180,8 +180,10 @@ watchlist Advanced view, which that button used to open, stays on the watchlist'
 - `/api/crypto/quotes` serves all six crypto venues, first 60 symbols of a request only. When the
   upstream fails it answers its last values with `stale: true`, which never replace a streamed quote. `/tickers` routes are catalogs, not prices; `/api/binance/ticker24` is native-app only.
 - `resolveWatchlistQuote()` overlays each charted pane's forming-bar close and recomputes change
-  against the 24h open, so a symbol never shows two prices; with no quote yet it gives the streamed
-  price and blank 24h stats ([chart-data-loading.md](chart-data-loading.md)).
+  against the 24h open; with no quote yet it gives the streamed price and blank 24h stats
+  ([chart-data-loading.md](chart-data-loading.md)). A streamed stock quote is not overlaid: the
+  stock chart's bar arrives on a 10 s relay, so the row and the details can be up to 10 s ahead of
+  the chart, its legend and the browser title.
 - **Crypto rows stream.** `useLiveQuoteStream` (`lib/use-live-quotes.ts`) opens one socket per
   crypto venue on the list (`crypto-ticker-stream.ts`) while the page is open and the tab visible:
   Binance `<symbol>@ticker` (1s), Bybit `tickers.<symbol>` (snapshot plus deltas). They are not the
@@ -190,7 +192,10 @@ watchlist Advanced view, which that button used to open, stays on the watchlist'
 - Streamed quotes live in `live-quote-store.ts`, outside React state, published at most every
   250ms, so a tick re-renders its row and the details, not `ChartWorkspace`. They outrank the poll
   for 10s (`LIVE_QUOTE_HOLD_MS`, longer than the poll's own caches); then the next poll answer
-  takes over, so a dead socket falls back by itself. Yahoo venues have no stream here.
+  takes over, so a dead socket falls back by itself.
+- **Yahoo rows stream** through the same hook and store from `/api/stocks/ticks`, under the same
+  conditions. `stock-tick-merger.ts` puts each trade on the last polled snapshot and has its own
+  hold (45s) ([quotes-and-symbols.md](quotes-and-symbols.md#stock-ticks-apistocksticks)).
 - `getPriceDecimals` (`features/chart/lib/price-format.ts`) learns decimals from feed values re-read
   at float32 precision, keeping the per-symbol maximum (minimum 2); there is no tick-size endpoint.
   `stocks`/`indices` cap at the regulated tick ($0.01 at or above $1, $0.0001 below) because odd-lot

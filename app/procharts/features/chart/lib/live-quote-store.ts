@@ -18,6 +18,8 @@ export interface LiveQuoteStore {
   push: (symbol: string, quote: WatchlistQuote) => void;
   /** Call when a poll answered for `symbols`: streamed quotes past the hold give way to it. */
   yieldToPoll: (symbols: Iterable<string>) => void;
+  /** Forgets the streamed quotes of `symbols`, so their polled ones show. */
+  drop: (symbols: Iterable<string>) => void;
 }
 
 /**
@@ -44,6 +46,15 @@ export const createLiveQuoteStore = (now: () => number = Date.now): LiveQuoteSto
     publish(next);
   };
 
+  const drop = (symbols: Iterable<string>) => {
+    const next = new Map(published);
+    for (const symbol of symbols) {
+      pending.delete(symbol);
+      next.delete(symbol);
+    }
+    if (next.size !== published.size) publish(next);
+  };
+
   return {
     subscribe: (listener) => {
       listeners.add(listener);
@@ -56,12 +67,12 @@ export const createLiveQuoteStore = (now: () => number = Date.now): LiveQuoteSto
       receivedAt.set(symbol, now());
       timer ??= setTimeout(flush, LIVE_QUOTE_FLUSH_MS);
     },
-    yieldToPoll: (symbols) => {
-      const next = new Map(published);
-      for (const symbol of symbols) {
-        if (now() - (receivedAt.get(symbol) ?? 0) > LIVE_QUOTE_HOLD_MS) next.delete(symbol);
-      }
-      if (next.size !== published.size) publish(next);
-    },
+    yieldToPoll: (symbols) =>
+      drop(
+        Array.from(symbols).filter(
+          (symbol) => now() - (receivedAt.get(symbol) ?? 0) > LIVE_QUOTE_HOLD_MS,
+        ),
+      ),
+    drop,
   };
 };

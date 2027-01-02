@@ -14,8 +14,8 @@ panel layout to remain after a reload.
   `/api/asset-details` serves. A day range or volume Yahoo does not publish prints `—`; forex has no
   volume row.
 - `watchlist-details-performance`: the details pane's last section, TradingView's Performance (stocks) / Returns (ETFs, with a Price | Total switch) tiles.
-- `watchlist-live-ticks`: crypto rows tick from the venues' sockets; a changed price takes the
-  up/down colour, then its changed digits keep it.
+- `watchlist-live-ticks`: crypto rows tick from the venues' sockets and stock rows from
+  `/api/stocks/ticks`; a changed price takes the up/down colour, then its changed digits keep it.
 - `watchlist-recents`: the "Watchlist ⌄" menu's RECENTLY USED block: the five lists opened last, newest first; older lists only through `Open list…`.
 
 ## How to get to it (user POV)
@@ -94,8 +94,26 @@ socket with `page.routeWebSocket`, sending ETHUSDT prices.
   move with it.
 - **Poll:** the next poll answer (still `2,400.00`) must not pull a fresh streamed price back.
 - **Advanced view** ticks too. **Reduced motion** keeps the coloured digits and drops the 500ms step.
-- **Live:** signed in with no mocks, BTCUSDT or ETHUSDT must change about once a second. A US stock
-  moves only with its 5s poll behind a 15s server cache, and not at all while its market is closed.
+- **Live:** signed in with no mocks, BTCUSDT or ETHUSDT must change about once a second.
+
+## Stock ticks
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/watchlist-stock-ticks.spec.ts --trace on`,
+then `rtk pnpm --dir app/procharts run test:live-quotes` and `... run test:stock-stream-route`.
+The spec signs in on `/?symbol=STOCK:AAPL`, answers `/api/stocks/snapshots` itself and plays
+`/api/stocks/ticks` with a fake `EventSource`.
+
+- **Regular trade:** AAPL `337.33` → `337.35` colours the changed digit; Chg and Chg% follow from the
+  snapshot's `previousClose`. AAPL is charted too, and its older bar must not win.
+- **Post-market trade:** MSFT's Ext% moves; Last and Chg% do not. A `regular` trade while the
+  snapshot says `post` changes nothing.
+- **Poll:** an older poll answer does not pull a tick back; a row without ticks follows the poll.
+- **Relay, any day:** on a local dev server,
+  `curl -N "http://127.0.0.1:<port>/api/stocks/ticks?symbols=BTC-USD,AAPL"` must print a BTC-USD
+  trade about every 5 s from the real socket. Stocks trade only in their sessions.
+- **Live, US session:** signed in with no mocks, AAPL or NVDA must change every second or so in
+  regular hours, and its Ext% (not Last) before and after them. In the first 35 s or so after the
+  open a row still waits for the poll.
 
 ## Daily stock percentage
 

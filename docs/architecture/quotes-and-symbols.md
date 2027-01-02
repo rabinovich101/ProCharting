@@ -1,7 +1,7 @@
 # Quotes, market sessions and symbol catalogs
 
-How stock, index and breadth instruments are identified, quoted and found: Yahoo snapshots and
-session quotes, the pane `Stale` chip, the price flash, symbol search with logos and exchange marks,
+How stock, index and breadth instruments are identified, quoted and found: Yahoo snapshots,
+session quotes and ticks, the pane `Stale` chip, the price flash, symbol search with logos and exchange marks,
 and the derived market breadth symbols. Paths under `app/`, `features/`, `lib/`, `tests/` and
 `public/` are in `app/procharts/`; `services/`, `docs/`, `design/`, `infra/` are at the repo root.
 
@@ -150,6 +150,43 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
   symbol's last quote is older than the 5-day `SNAPSHOT_LOOKBACK_MS` window (halted, delisted or
   thinly traded listings, warrants, units, OTC), so no daily row precedes the quote date and the
   time stays null.
+
+## Stock ticks (`/api/stocks/ticks`)
+
+The watchlist's stock, index, forex, commodity and bond rows move between polls on this SSE stream.
+
+- **Source.** Yahoo's quote socket (`wss://streamer.finance.yahoo.com/?version=2`): JSON frames
+  around a base64 protobuf, one per trade it reports, with no key. It is the provider the snapshots
+  already come from, so Last, the session and the previous close agree, and it covers every Yahoo
+  venue. It is undocumented, with no published limits or terms for this use. The alternatives:
+
+  | Source | Coverage | Limit | Why not |
+  | --- | --- | --- | --- |
+  | Alpaca Basic (our plan) | US stocks, IEX trades only | 30 symbols, 1 connection | One watchlist can fill it, and IEX is one exchange, so prices differ from Last |
+  | Alpaca Algo Trader Plus | US stocks, all exchanges | no symbol limit | $99 a month; the only consolidated feed here. The choice if Yahoo's socket goes away |
+  | Finnhub | US stocks, forex, crypto | 1 connection per key | Two app slots overlap in every deploy; no session on a trade, no indices, yields or futures |
+- **One upstream.** `yahooTickHub` (`app/api/stocks/ticks/yahoo-ticks.ts`) holds one socket per app
+  process for the union of its viewers' symbols (at most 1,000), opens it for the first viewer and
+  closes it 30 s after the last. A tick adds no Yahoo HTTP request. It repeats the subscription
+  every 15 s, as the yfinance client does, and always asks for `BTC-USD` too: stocks are silent all
+  weekend, so 60 s without any trade means a dead socket, which is replaced with 1 s to 60 s
+  backoff. Four failures in a row log `stock_ticks_unavailable`.
+- **Spelling.** `BRK.B` and `AAC.U` are asked as `BRK-B` and `AAC-UN`. `.F`, `.L`, `.T` and `.V` are
+  Yahoo's exchange suffixes and stay, so a US class share with one of those letters only polls.
+- **Response.** `data: {"ticks":[{symbol, price, time, session}]}`, at most every 250 ms, newest
+  trade per symbol; a slow reader gets newer prices, not a backlog. Up to 200 symbols. Admission,
+  heartbeat and the 14 min lifetime are the candle relay's, in their own group (`stocks-ticks`).
+  Overnight trades are dropped.
+- **Merging** (`features/chart/lib/stock-tick-merger.ts`, in the browser). A tick is a price; the
+  snapshot gives the rest. A `regular` trade sets Last and its change from the snapshot's
+  `previousClose`. A `pre` or `post` trade sets only `extendedChangePercent`, measured from Last. A
+  tick counts only while the snapshot is in the same session and its `quoteTime` is at most 30 min
+  older, so the opening trade waits for the poll that brings the new previous close (up to about
+  35 s).
+- **Fallback.** The 5 s poll keeps running. Its answer can be 35 s old, so a tick outranks it for
+  45 s (`STOCK_TICK_HOLD_MS`) unless the answer has a later trade, which is then shown at once.
+- Tests: `tests/stock-ticks-route.test.mts`, `tests/stock-tick-merger.test.mts`,
+  `tests/e2e/watchlist-stock-ticks.spec.ts`.
 
 ## Price tick flash
 

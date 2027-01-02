@@ -707,6 +707,7 @@ import { useDismissLayer } from '@/lib/useDismissLayer';
 import { useChartLayoutPersistence } from '@/features/chart/lib/use-chart-layout-persistence';
 import { useWatchlistPersistence } from '@/features/chart/lib/use-watchlist-persistence';
 import { useLiveQuoteStream } from '@/features/chart/lib/use-live-quotes';
+import type { StockSnapshot } from '@/features/chart/lib/stock-tick-merger';
 import { useRecentWatchlistIds } from '@/features/chart/lib/use-recent-watchlist-ids';
 import { resolveRecentWatchlists } from '@/features/chart/lib/watchlist-recents';
 import { readChartLayoutPresentation } from '@/features/chart/lib/chart-layout-presentation';
@@ -3817,6 +3818,22 @@ function ChartWorkspaceContent() {
   // ----- "Watchlist ⌄" dropdown menu: create/rename/copy/clear/share/open lists -----
   const activeWatchlistList = watchlistLists.find((list) => list.id === activeWatchlistId) ?? watchlistLists[0] ?? EMPTY_WATCHLIST_LIST;
 
+  // The list's rows tick from the streams; the polls below fill the first paint, stand in for a
+  // dead stream and feed the chart's quiet-stream fallback.
+  const { liveQuotes, stockTicks } = useLiveQuoteStream(
+    useMemo(
+      () =>
+        JSON.stringify(
+          authUser !== null && widgetbarPage === 'watchlist'
+            ? Array.from(
+                new Set(activeWatchlistList.sections.flatMap((section) => section.symbols))
+              ).sort()
+            : []
+        ),
+      [activeWatchlistList, authUser, widgetbarPage]
+    )
+  );
+
   // Stock rows: unlike the crypto poll above (which only ever refreshes a hardcoded
   // default symbol list), there's no fixed default list for stocks, so this recomputes
   // which stock symbols are actually present in the active watchlist on every change.
@@ -3853,12 +3870,15 @@ function ChartWorkspaceContent() {
         const data = await response.json();
         if (cancelled || !Array.isArray(data?.tickers)) return;
 
-        setWatchlistQuotes((current) => {
-          const next = { ...current };
-          for (const ticker of data.tickers) {
-            const symbol = symbolByTicker.get(ticker.symbol);
-            if (!symbol) continue;
-            next[symbol] = {
+        const snapshots: StockSnapshot[] = [];
+        for (const ticker of data.tickers) {
+          const symbol = symbolByTicker.get(ticker.symbol);
+          if (!symbol) continue;
+          snapshots.push({
+            symbol,
+            previousClose: ticker.previousClose,
+            quoteTime: ticker.quoteTime ?? null,
+            quote: {
               last: ticker.lastPrice,
               change: ticker.priceChange,
               changePercent: ticker.priceChangePercent,
@@ -3869,10 +3889,14 @@ function ChartWorkspaceContent() {
               quoteVolume: ticker.quoteVolume ?? Number.NaN,
               session: ticker.session,
               extendedChangePercent: ticker.extendedChangePercent,
-            };
-          }
-          return next;
-        });
+            },
+          });
+        }
+        stockTicks.applySnapshots(snapshots);
+        setWatchlistQuotes((current) => ({
+          ...current,
+          ...Object.fromEntries(snapshots.map(({ symbol, quote }) => [symbol, quote])),
+        }));
       } catch {
         // Keep the previous quotes on transient network errors.
       } finally {
@@ -3889,7 +3913,7 @@ function ChartWorkspaceContent() {
       stopPolling();
     };
     // Turning the switch on refetches immediately rather than waiting out a poll tick.
-  }, [widgetbarPage, activeWatchlistList, watchlistExtendedHours]);
+  }, [widgetbarPage, activeWatchlistList, watchlistExtendedHours, stockTicks]);
 
   const persistWatchlistLists = watchlistPersistence.controller.replaceLists;
   const setPersistedActiveWatchlistId = watchlistPersistence.controller.setActiveId;
@@ -4683,6 +4707,8 @@ function ChartWorkspaceContent() {
         quoteVolume: Number.NaN,
       };
     }
+    // A stock pane's forming bar arrives on a 10s relay, so a streamed trade is the newer price.
+    if (live && isYahooFinanceVenue(getSymbolVenue(symbol))) return live;
     const liveLast = liveLastBySymbol[symbol];
     if (!Number.isFinite(liveLast) || liveLast === quote.last) return quote;
     const open24h = quote.last - quote.change;
@@ -4725,22 +4751,6 @@ function ChartWorkspaceContent() {
       }
     },
     [],
-  );
-
-  // The list's crypto rows tick from the venues' sockets; the poll below fills the first paint,
-  // stands in for a dead socket and feeds the chart's quiet-stream fallback.
-  const liveQuotes = useLiveQuoteStream(
-    useMemo(
-      () =>
-        JSON.stringify(
-          isAuthenticated && widgetbarPage === 'watchlist'
-            ? Array.from(
-                new Set(activeWatchlistList.sections.flatMap((section) => section.symbols))
-              ).sort()
-            : []
-        ),
-      [activeWatchlistList, isAuthenticated, widgetbarPage]
-    )
   );
 
   // Crypto quotes for whatever is actually in the watchlist, grouped by venue.

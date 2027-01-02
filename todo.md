@@ -456,8 +456,11 @@ needs production access or a live session to confirm.
 - [ ] Verify the Session Volume Profile chart type on a stock (only BTCUSDT was checked), including
   a cold 1h page, and add a stock case to session-volume-profile.spec.ts. Source: Session volume
   profile chart type (2026-09-22), old log L12369.
-- [ ] Stream the watchlist's stock rows: they still poll every 5s behind a 15s server cache, while
-  TradingView ticks live. Source: Watchlist live ticks (2027-01-02).
+- [ ] Watch `/api/stocks/ticks` through a live US session: rows tick in regular hours, Ext% alone moves
+  before and after, and Last rolls over at the open and the close. Built on a Saturday, so only
+  crypto went through the real socket. Source: Watchlist stock ticks (2027-01-02).
+- [ ] The stock chart, its legend and the browser title can trail a ticking watchlist row by up to
+  10s, because the candle relay polls. Source: Watchlist stock ticks (2027-01-02).
 - [ ] Two e2e specs fail on main without a local Supabase: `stock-daily-change.spec.ts` and
   `watchlist-previous-close.spec.ts` count the 500s of the unmocked `chart_alerts` reads as console
   errors. Source: Watchlist live ticks (2027-01-02).

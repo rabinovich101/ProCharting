@@ -15,6 +15,7 @@ export const STOCK_SNAPSHOTS_ENDPOINT = '/api/stocks/snapshots';
 /** Earnings, dividend and split dates of one stock, for VWAP's event anchors. */
 export const STOCK_EVENTS_ENDPOINT = '/api/stocks/events';
 export const STOCK_STREAM_ENDPOINT = '/api/stocks/stream';
+export const STOCK_TICKS_ENDPOINT = '/api/stocks/ticks';
 export const FINNHUB_PROFILE_ENDPOINT = '/api/finnhub/profile';
 export const ASSET_DETAILS_ENDPOINT = '/api/asset-details';
 /** SEC statements and TradingView history of one stock; signed-in accounts only (Bearer token). */
