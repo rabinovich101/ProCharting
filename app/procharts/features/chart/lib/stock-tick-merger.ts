@@ -73,6 +73,11 @@ interface SymbolState {
   regular: StockSnapshot;
   /** The newest dated trade among the figures shown so far; an undated answer leaves it alone. */
   knownQuoteTime: number | null;
+  /**
+   * When the held figures were the current ones: their trade time, or for undated figures the time
+   * of an answer in the regular session. Outside it an answer says nothing about a new day.
+   */
+  figuresTime: number | null;
   /** When a new answer last agreed that `regular` holds the newest regular trade. */
   confirmedAt: number;
   /** The newest answer of any content, and when it came. */
@@ -142,31 +147,6 @@ const readExchangeDay = (time: number, timeZone: string | null): string => {
     dayFormats.set(zone, format);
   }
   return format.format(time);
-};
-
-/**
- * Whether an answer without a newer trade may replace one that nothing has confirmed for
- * STOCK_SNAPSHOT_MAX_AGE_MS. That is how a wrong trade time is got rid of. A provider that lags
- * behind looks the same, and its last session must not supply today's previous close: a doubtful
- * answer is refused, and the held one stays until the next trade.
- */
-const canReplaceUnconfirmed = (
-  { regular: held, newestRegularTime }: SymbolState,
-  heldTime: number,
-  snapshot: StockSnapshot,
-  answeredAt: number,
-): boolean => {
-  const heldDay = readExchangeDay(heldTime, held.exchangeTimeZone);
-  const isSamePreviousClose = snapshot.previousClose === held.previousClose;
-  if (snapshot.quoteTime === null) {
-    return isSamePreviousClose || readExchangeDay(answeredAt, held.exchangeTimeZone) !== heldDay;
-  }
-  return (
-    isSamePreviousClose &&
-    readExchangeDay(snapshot.quoteTime, held.exchangeTimeZone) === heldDay &&
-    // A streamed trade at that time or later proves the held time right.
-    newestRegularTime < heldTime
-  );
 };
 
 const isSnapshotContaining = ({ regular, session }: SymbolState, trade: Trade) =>
@@ -353,9 +333,13 @@ export const createStockTickMerger = (
     sweepTimer ??= setTimeout(sweep, STOCK_TICK_SWEEP_MS);
   };
 
+  const readFiguresTime = ({ quoteTime, asOf, quote }: StockSnapshot): number | null =>
+    quoteTime ?? (quote.session === 'regular' ? (asOf ?? now()) : null);
+
   const createState = (snapshot: StockSnapshot): SymbolState => ({
     regular: snapshot,
     knownQuoteTime: snapshot.quoteTime,
+    figuresTime: readFiguresTime(snapshot),
     confirmedAt: now(),
     answeredAsOf: snapshot.asOf,
     answeredAt: now(),
@@ -374,25 +358,47 @@ export const createStockTickMerger = (
     liveUntil: 0,
   });
 
+  /**
+   * Whether an answer's regular figures take the place of the held ones.
+   *
+   * The trade time decides. It is missing or wrong at times, and a provider can lag by a whole
+   * session while it answers promptly, which must never bring back that session's price and
+   * previous close. So what contradicts the held figures waits until nothing has confirmed them for
+   * STOCK_SNAPSHOT_MAX_AGE_MS, and a trade of an earlier day than theirs is refused even then. An
+   * equal previous close proves nothing: after a flat day two sessions have the same one.
+   */
   const canReplaceRegular = (state: SymbolState, snapshot: StockSnapshot): boolean => {
-    const held = state.regular;
+    const { regular: held, knownQuoteTime: knownTime, figuresTime } = state;
     const { asOf, quoteTime } = snapshot;
     const isNewAnswer = isLater(asOf, held.asOf);
-    // Undated figures are at least as new as the last dated trade before them, so an answer older
-    // than that trade is older than they are. Its previous close proves nothing: after a day that
-    // ended where it began, two sessions have the same one.
-    const heldTime = held.quoteTime ?? state.knownQuoteTime;
-    if (heldTime === null || (held.quoteTime === null && quoteTime === null)) return isNewAnswer;
-    if (quoteTime !== null && quoteTime > heldTime) return isNewAnswer || held.quoteTime !== null;
+    const isHeldDated = held.quoteTime !== null;
+    if (isHeldDated && quoteTime !== null && quoteTime > held.quoteTime!) return true;
     if (!isNewAnswer) return false;
-    // Undated figures with another price came after the trade this answer still has.
-    const isSameTrade = held.quoteTime !== null || snapshot.quote.last === held.quote.last;
-    if (quoteTime === heldTime && isSameTrade) return true;
+    // Nothing was ever dated: the newest answer is all there is.
+    if (knownTime === null || figuresTime === null) return true;
+
+    const readDay = (time: number) => readExchangeDay(time, held.exchangeTimeZone);
+    const isSamePreviousClose = snapshot.previousClose === held.previousClose;
+    const isUnconfirmed = now() - state.confirmedAt > STOCK_SNAPSHOT_MAX_AGE_MS;
+
+    if (quoteTime === null) {
+      // On the day of the last dated trade its previous close still tells another session's figures.
+      const isPlausible = isSamePreviousClose || readDay(asOf ?? now()) !== readDay(knownTime);
+      return isHeldDated ? isPlausible && isUnconfirmed : isPlausible || isUnconfirmed;
+    }
     // The held trade is still to come: its time is wrong, whatever the rest says.
-    if (asOf !== null && heldTime > asOf + MAX_QUOTE_LEAD_MS) return true;
+    if (asOf !== null && knownTime > asOf + MAX_QUOTE_LEAD_MS) return true;
+    if (quoteTime === knownTime && (isHeldDated || snapshot.quote.last === held.quote.last)) {
+      return true;
+    }
+    if (readDay(quoteTime) < readDay(figuresTime)) return false;
+    // Only undated figures are held from here on, or a later trade than the answer's.
+    if (quoteTime > knownTime) return true;
+    if (!isUnconfirmed) return false;
     return (
-      now() - state.confirmedAt > STOCK_SNAPSHOT_MAX_AGE_MS &&
-      canReplaceUnconfirmed(state, heldTime, snapshot, asOf ?? now())
+      quoteTime === knownTime ||
+      // An earlier trade of the same day: the held time was wrong, unless a streamed trade proves it.
+      (isSamePreviousClose && state.newestRegularTime < knownTime)
     );
   };
 
@@ -406,6 +412,7 @@ export const createStockTickMerger = (
     if (isLater(snapshot.asOf, state.regular.asOf)) state.confirmedAt = now();
     state.regular = snapshot;
     state.knownQuoteTime = snapshot.quoteTime ?? state.knownQuoteTime;
+    state.figuresTime = readFiguresTime(snapshot) ?? state.figuresTime;
   };
 
   const applySession = (state: SymbolState, { asOf, quote }: StockSnapshot) => {
@@ -511,12 +518,21 @@ export const createStockTickMerger = (
     },
     retain: (symbols) => {
       const kept = new Set(symbols);
+      for (const symbol of kept) {
+        const remembered = forgottenStates.get(symbol);
+        if (!remembered) continue;
+        states.set(symbol, remembered.state);
+        forgottenStates.delete(symbol);
+      }
       const forgotten = Array.from(states.keys()).filter((symbol) => !kept.has(symbol));
       for (const symbol of forgotten) {
         const state = states.get(symbol);
         states.delete(symbol);
         if (!state) continue;
         endLive(state);
+        // Back on the list, the trade the provider repeats is what puts its price back.
+        state.regularSequence = createTradeSequence();
+        state.extendedSequence = createTradeSequence();
         forgottenStates.set(symbol, { state, forgottenAt: now() });
         scheduleSweep();
       }

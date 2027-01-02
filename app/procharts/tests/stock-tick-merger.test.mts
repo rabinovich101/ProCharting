@@ -357,6 +357,159 @@ test('a flat day does not help a lagging provider against a dated price either',
   }
 });
 
+/**
+ * Every sequence of up to three phases of answers 15s apart, each one or ten answers long, after a
+ * normal Monday and after a flat one. Ten answers outlast the two minutes a contradiction waits.
+ */
+test('whatever the order of answers, an earlier day stays gone and a healthy provider gets through', (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const mondayClose = et('16:00:00', '2027-01-04');
+  const kinds = [
+    { name: 'Monday dated', day: 1, last: 100, quoteTime: mondayClose },
+    { name: 'Monday undated', day: 1, last: 100, quoteTime: null },
+    { name: 'Tuesday undated 102.5', day: 2, last: 102.5, quoteTime: null },
+    { name: 'Tuesday undated 102.7', day: 2, last: 102.7, quoteTime: null },
+    { name: 'Tuesday 10:00', day: 2, last: 102, quoteTime: et('10:00:00') },
+    { name: 'Tuesday 10:01', day: 2, last: 103, quoteTime: et('10:01:00') },
+  ] as const;
+  const phases = kinds.flatMap((kind) => [1, 10].map((length) => ({ kind, length })));
+  const sequences = [
+    ...phases.map((first) => [first]),
+    ...phases.flatMap((first) => phases.map((second) => [first, second])),
+    ...phases.flatMap((first) =>
+      phases.flatMap((second) => phases.map((third) => [first, second, third])),
+    ),
+  ];
+
+  for (const mondayPreviousClose of [95, 100]) {
+    for (const hasTrade of [false, true]) {
+      for (const sequence of sequences) {
+        let time = et('10:02:00');
+        const merger = createStockTickMerger({ push: () => {}, drop: () => {} }, () => time);
+        const label = [
+          `previous close ${mondayPreviousClose}, trade ${hasTrade}:`,
+          ...sequence.map(({ kind, length }) => `${length}x ${kind.name}`),
+        ].join(' ');
+        let shown = Number.NaN;
+        let newestTrade = 0;
+        for (const { kind, length } of sequence) {
+          for (let answer = 0; answer < length; answer += 1) {
+            time += 15_000;
+            const { last, quoteTime, day } = kind;
+            const previousClose = day === 1 ? mondayPreviousClose : 100;
+            const before = shown;
+            const quote = merger
+              .applySnapshots([poll({ last, previousClose, quoteTime, asOf: time })])
+              .get(SYMBOL)!;
+            shown = quote.last;
+            // A price and its change are always from one answer.
+            const expected = shown === 100 ? 100 - mondayPreviousClose : shown - 100;
+            assert.equal(quote.change, expected, label);
+            if (kind.name === 'Monday dated' && before > 100 && newestTrade > 0) {
+              assert.equal(shown, before, `${label}: Monday's close came back`);
+            }
+            newestTrade = Math.max(newestTrade, quoteTime ?? 0);
+            if (hasTrade && quoteTime !== null && day === 2) {
+              merger.applyTick(trade('regular', last, quoteTime));
+            }
+          }
+        }
+        const final = sequence.at(-1)!;
+        const isNewest = final.kind.quoteTime === null || final.kind.quoteTime >= newestTrade;
+        if (final.length === 10 && final.kind.day === 2 && isNewest) {
+          assert.equal(shown, final.kind.last, `${label}: a healthy provider did not get through`);
+        }
+      }
+    }
+  }
+});
+
+test('the only dated trade is Monday\'s, and the flat close still does not come back', (context) => {
+  const { next } = startAnswers(context, et('09:29:00'));
+  const monday = { last: 100, previousClose: 100, quoteTime: et('16:00:00', '2027-01-04') };
+  next(monday);
+  for (let answer = 0; answer < 10; answer += 1) {
+    next({ last: 102.5, previousClose: 100, quoteTime: null });
+  }
+  for (let answer = 1; answer <= 40; answer += 1) {
+    assert.equal(next(monday).last, 102.5, `answer ${answer}`);
+  }
+  // Nor does a close the provider re-dates by a few seconds.
+  assert.equal(next({ ...monday, quoteTime: monday.quoteTime + 5_000 }).last, 102.5);
+  assert.equal(next({ last: 103, previousClose: 100, quoteTime: et('09:44:00') }).last, 103);
+});
+
+test('a healthy provider corrects wrong undated figures within minutes, also over a weekend', (context) => {
+  // Undated answers on Friday evening, or on Saturday: neither makes the figures Saturday's.
+  for (const from of [et('16:10:00', '2027-01-08'), et('11:00:00', '2027-01-09')]) {
+    const { next } = startAnswers(context, from);
+    const session = from < et('20:00:00', '2027-01-08') ? 'post' : 'closed';
+    const close = { last: 102.1, quoteTime: et('16:00:00', '2027-01-08'), session } as const;
+    next({ ...close, previousClose: 100.05 });
+    for (let answer = 0; answer < 10; answer += 1) {
+      next({ last: 102.5, previousClose: 100.05, quoteTime: null, session });
+    }
+    // The close comes back with the official previous close.
+    let shown = { last: 0, change: 0 };
+    for (let answer = 0; answer < 9; answer += 1) shown = next({ ...close, previousClose: 100.15 });
+    assert.equal(shown.last, 102.1, session);
+    assert.equal(shown.change.toFixed(2), '1.95');
+    context.mock.timers.reset();
+  }
+});
+
+test("yesterday's figures without a date do not replace today's without one", (context) => {
+  const { next } = startAnswers(context, et('10:00:05'));
+  const today = { last: 102, previousClose: 100 };
+  next({ ...today, quoteTime: et('10:00:03') });
+  for (let answer = 0; answer < 9; answer += 1) next({ ...today, quoteTime: null });
+  const yesterday = { last: 100, previousClose: 95, quoteTime: null };
+  assert.equal(next(yesterday).last, 102);
+  assert.equal(next({ ...today, last: 102.7, quoteTime: null }).last, 102.7);
+  assert.equal(next(yesterday).last, 102.7);
+  assert.equal(next({ ...today, last: 103, quoteTime: et('10:02:40') }).last, 103);
+});
+
+test('an undated answer waits two minutes, and so does one with a corrected previous close', (context) => {
+  const { next } = startAnswers(context, et('10:00:05'));
+  next({ last: 102, previousClose: 100.05, quoteTime: et('10:00:03') });
+  const undated = { last: 102.5, previousClose: 100.05, quoteTime: null };
+  for (let answer = 1; answer <= 8; answer += 1) {
+    assert.equal(next(undated).last, 102, `answer ${answer}`);
+  }
+  assert.equal(next(undated).last, 102.5);
+
+  const corrected = { ...undated, last: 102.6, previousClose: 100.15 };
+  for (let answer = 1; answer <= 8; answer += 1) {
+    assert.equal(next(corrected).last, 102.5, `corrected answer ${answer}`);
+  }
+  assert.equal(next(corrected).last, 102.6);
+});
+
+test('a symbol back on the list is remembered through an outage, and its last trade shows again', (context) => {
+  const { show, applyTick, live, retain, retainLive, wait } = start(context, et('10:00:05'));
+  const row = { last: 102, previousClose: 100, quoteTime: et('10:00:03') };
+  show(poll({ ...row, asOf: et('10:00:05') }));
+  applyTick(trade('regular', 103, et('10:00:06')));
+  assert.equal(live()!.last, 103);
+  const leaveAndReturn = () => {
+    retainLive([]);
+    retain([]);
+    assert.equal(live(), undefined);
+    wait(3_000);
+    retain([SYMBOL]);
+  };
+  leaveAndReturn();
+  show(poll({ ...row, asOf: et('10:00:05') }));
+  applyTick(trade('regular', 103, et('10:00:06')));
+  assert.equal(live()!.last, 103, 'the relay repeats the last trade to a new stream');
+
+  leaveAndReturn();
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS + STOCK_TICK_SWEEP_MS);
+  const yesterday = { last: 100, previousClose: 95, quoteTime: et('16:00:00', '2027-01-04') };
+  assert.equal(show(poll({ ...yesterday, asOf: et('10:02:30') })).last, 102);
+});
+
 test('undated figures are not undone by the trade they came after, or an earlier one', (context) => {
   const { next } = startAnswers(context, et('10:00:05'));
   const dated = { last: 102, previousClose: 100, quoteTime: et('10:00:03') };

@@ -216,21 +216,24 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
   dated over a minute ahead, or made overnight is dropped.
 - **Merging** (`features/chart/lib/stock-tick-merger.ts`, in the browser) goes through every stock
   snapshot poll, also while the feed is off:
-  - The regular figures come from the answer with the newest `quoteTime`, then the newest `asOf` (when
-    the server asked Yahoo; a server from before `asOf` is believed in order of arrival). An older
-    answer changes neither the streamed nor the polled quote, however long the provider lags: last
-    session's figures would show today's price against the wrong previous close.
-  - The exception is a wrong trade time. It is given up at once when it lies ahead of a newer answer's
-    `asOf`. Otherwise, after 2 min in which no new answer confirmed it, an older trade is taken only of
-    the same exchange day and the same previous close, and only if no streamed trade proved the time.
-    An undated answer needs the same previous close, or a held trade from an earlier day. In any other
-    case the held figures stay until the next trade.
-  - Undated figures count as newer than the last dated trade before them, so an answer with that trade or
-    an older one does not undo them. The previous close does not decide this: after a flat day two
-    sessions have the same one.
-  - A lagging answer can only be told by a dated one the merger still holds: not on a page just opened,
-    for a symbol off the list for over 2 min, or while every answer was undated. An undated answer with
-    the same previous close is believed after 2 min, whatever session it is from.
+  - The regular figures (Last, previous close, range, volume) always come from one answer. Its trade time
+    (`quoteTime`) decides, then `asOf`, when the server asked Yahoo; a server from before `asOf` is
+    believed in order of arrival. The rule is one function, `canReplaceRegular`:
+    - A newer trade, or the same trade in a newer answer, is taken at once.
+    - A trade of an earlier exchange day than the held figures is refused for good, however long the
+      provider lags. An equal previous close does not help it: after a flat day two sessions have the
+      same one. Undated figures belong to the day of the regular session they were answered in.
+    - Anything else that contradicts the held figures waits until no new answer has confirmed them for
+      2 min: an undated answer; an earlier trade of the same day, which also needs the same previous
+      close and no streamed trade that proves the held time; the last dated trade again, after undated
+      figures with another price. That is how a wrong trade time is given up. An undated answer on the
+      day of the last dated trade that has another previous close never replaces a dated one.
+    - A trade time over 60 s ahead of its own answer counts as undated. One from a server without
+      `asOf` is given up as soon as a newer answer's `asOf` shows it to lie ahead.
+  - What this cannot tell: a lagging answer while nothing dated is held (a page just opened, a symbol off
+    the list for over 2 min, a provider that dates nothing), and a lagging answer without a date whose
+    previous close is the same, which is believed after 2 min. A stock without a trade today keeps an
+    undated price the provider has taken back until its next trade.
   - The session comes from the answer with the newest `asOf`. The extended price is dated on its own
     (`extendedTime`, `extendedAsOf`), because the selected symbol's poll does not ask for it. A
     different price of an earlier minute does not replace a newer one. It is dropped when no new answer
