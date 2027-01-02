@@ -10,6 +10,10 @@ export interface QuoteBook {
   subscribe: (listener: () => void) => () => void;
   /** The collection. Its identity changes with a poll or a row's status, not with a tick. */
   getAssets: () => readonly WatchlistAsset[];
+  /** The collection as last ranked: after a poll or `rank()`, not with a tick or a status. */
+  getRanked: () => readonly WatchlistAsset[];
+  /** Ranks by the quotes shown now; call it when the user picks a sort. */
+  rank: () => void;
   /** One row with its newest quote. */
   getAsset: (symbol: string) => WatchlistAsset | undefined;
   /** Every row with its newest quote: what a poll starts from and keeps when it fails. */
@@ -45,6 +49,7 @@ export function createQuoteBook(
   const pending = new Map<string, WatchlistAsset>();
   const listeners = new Set<() => void>();
   let assets = source;
+  let ranked = source;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const getLatest = (): readonly WatchlistAsset[] =>
@@ -74,6 +79,11 @@ export function createQuoteBook(
       };
     },
     getAssets: () => assets,
+    getRanked: () => ranked,
+    rank: (): void => {
+      ranked = getLatest();
+      notify();
+    },
     getAsset: (symbol) => latest.get(symbol),
     getLatest,
     tickers: [...symbolsByTicker.keys()],
@@ -99,14 +109,20 @@ export function createQuoteBook(
     applyPoll: (updated): void => {
       for (const asset of updated) {
         const current = latest.get(asset.symbol);
-        if (now() - (streamedAt.get(asset.symbol) ?? 0) <= LIVE_QUOTE_HOLD_MS) continue;
-        // A failed read echoes the price it started from; ticks may have moved the row since.
+        const answered = asset.quoteStatus === 'ready';
+        // One slow venue holds back the other's answer, so the hold counts from its receipt.
+        const answeredAt = answered ? (asset.receivedAt ?? now()) : now();
+        if (answeredAt - (streamedAt.get(asset.symbol) ?? 0) <= LIVE_QUOTE_HOLD_MS) continue;
+        // A failed read echoes the price it started from, if any; ticks may have come since.
         latest.set(
           asset.symbol,
-          asset.quoteStatus === 'stale' && current ? { ...current, quoteStatus: 'stale' } : asset,
+          !answered && current && current.price !== null
+            ? { ...current, quoteStatus: 'stale' }
+            : asset,
         );
       }
       assets = getLatest();
+      ranked = assets;
       notify();
     },
     markStale: (): void => {

@@ -103,7 +103,7 @@ export function WatchlistScreen({
     [userId, authReady, activeList],
   );
   const quotes = useWatchlistQuotes(sourceAssets);
-  const { assets, book } = quotes;
+  const { assets, ranked, book } = quotes;
   const reduceMotion = useReduceMotion();
   const refreshing = quotes.refreshing || account.refreshing;
   function refresh(): void {
@@ -119,9 +119,9 @@ export function WatchlistScreen({
   const sections = useMemo(
     () =>
       userId
-        ? buildAccountWatchlistSections(activeList, assets, query, sort)
-        : buildWatchlistSections(assets, query, sort),
-    [userId, activeList, assets, query, sort],
+        ? buildAccountWatchlistSections(activeList, ranked, query, sort)
+        : buildWatchlistSections(ranked, query, sort),
+    [userId, activeList, ranked, query, sort],
   );
   const status = !authReady
     ? 'Connecting to your account…'
@@ -210,6 +210,7 @@ export function WatchlistScreen({
   }
 
   function handleSortChange(nextSort: WatchlistSort): void {
+    book.rank();
     setSort(nextSort);
     setOptionsOpen(false);
   }

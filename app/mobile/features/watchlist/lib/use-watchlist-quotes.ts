@@ -14,12 +14,15 @@ const REFRESH_INTERVAL_MS = 30_000;
 export function useWatchlistQuotes(sourceAssets: readonly WatchlistAsset[]): {
   /** Changes with a refresh, not with a tick; a row reads its own quote with `useLiveAsset`. */
   assets: readonly WatchlistAsset[];
+  /** What the list is ordered by; see `QuoteBook.getRanked`. */
+  ranked: readonly WatchlistAsset[];
   book: QuoteBook;
   refreshing: boolean;
   refresh: () => void;
 } {
   const book = useMemo(() => createQuoteBook(sourceAssets), [sourceAssets]);
   const assets = useSyncExternalStore(book.subscribe, book.getAssets, book.getAssets);
+  const ranked = useSyncExternalStore(book.subscribe, book.getRanked, book.getRanked);
   const [refreshing, setRefreshing] = useState(false);
   const refreshRef = useRef<() => void>(() => undefined);
   const refresh = useCallback(() => refreshRef.current(), []);
@@ -102,7 +105,7 @@ export function useWatchlistQuotes(sourceAssets: readonly WatchlistAsset[]): {
     };
   }, [book]);
 
-  return { assets, book, refreshing, refresh };
+  return { assets, ranked, book, refreshing, refresh };
 }
 
 /** One row with its newest quote; re-renders the caller only when that row changes. */

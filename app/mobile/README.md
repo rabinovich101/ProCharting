@@ -159,6 +159,7 @@ EXPO_PUBLIC_API_URL=https://your-backend.example pnpm start --clear
 ```
 
 Restart Metro after changing its configuration. Native devices call that origin directly.
+The crypto ticker stream ignores this setting: it always connects to Binance.
 For market data, the Metro preview proxies GET `/api/stocks/snapshots` and
 `/api/binance/ticker24` to the configured backend because the deployed web API does
 not allow cross-origin browser requests. It also proxies public auth configuration
@@ -168,7 +169,8 @@ proxy is not part of the export.
 
 Refresh or pull down to retry. Requests stop in the background, resume immediately on
 foreground, and time out after 12 seconds. The open quote sheet tracks the same current quote
-as the row. A failed refresh retains the last price with a **Stale** label; missing or invalid
+as the row. A failed refresh retains the last price with a **Stale** label, except on a crypto row
+streamed in the last 10 seconds, which stays live; missing or invalid
 quotes show **Unavailable** and em dashes. **Fetched** means receipt time, not a market tick
 timestamp: the existing APIs do not expose quote timestamps or upstream cache age.
 

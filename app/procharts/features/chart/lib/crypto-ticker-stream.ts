@@ -37,8 +37,11 @@ const parseRecord = (raw: unknown): Payload | null => {
   }
 };
 
-const toNumber = (value: unknown) =>
-  typeof value === 'string' && value !== '' ? Number(value) : Number.NaN;
+/** NaN for anything but a finite number: `1e999` parses to Infinity. */
+const toNumber = (value: unknown) => {
+  const parsed = typeof value === 'string' && value !== '' ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+};
 
 /** A quote needs a price and its 24h change; the other figures print as a dash when missing. */
 const checkQuote = (quote: WatchlistQuote): WatchlistQuote | null =>

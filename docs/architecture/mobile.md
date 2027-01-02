@@ -31,8 +31,9 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
   whenever the app is not active. Rows with no poll route (other venues) are not streamed.
 - `lib/quote-book.ts` holds one collection's quotes outside React state. A row reads its own with
   `useLiveAsset`, so a tick (at most every 250ms) redraws that row and the open symbol page or
-  chart, not the list. The list, its sorting and the status strip change only with a poll or a row's
-  status. As on the website, a streamed quote outranks the poll for 10s, so a dead socket falls back
+  chart, not the list. The status strip changes only with a poll or a row's status. The list is built from
+  `getRanked()`, taken after a poll or when the user picks a sort (`rank()`), so ticks, status changes
+  and the background never move a row. As on the website, a streamed quote outranks the poll for 10s, so a dead socket falls back
   to the poll by itself.
 - `components/flash-price.tsx` colours a changed price, streamed or polled, with the website's
   `price-tick.ts`: the whole number for 500ms, then the changed digits. Reduce Motion drops the

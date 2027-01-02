@@ -1,17 +1,17 @@
-import { expect, test, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { routeAssetDetails } from './asset-details-route';
 import { waitForSlideIn } from './modal-slide';
-import { routeTickers } from './ticker-route';
+import { routeTickers, type TickerSocket } from './ticker-route';
 
 const INK = 'rgb(32, 33, 43)';
 const UP = 'rgb(0, 133, 119)';
 const DOWN = 'rgb(198, 36, 53)';
 
-const ticker = (last: number) =>
+const ticker = (last: number, symbol = 'BTCUSDT') =>
   JSON.stringify({
     e: '24hrTicker',
-    s: 'BTCUSDT',
+    s: symbol,
     c: String(last),
     p: String(last - 65_000),
     P: String(((last - 65_000) / 65_000) * 100),
@@ -25,8 +25,8 @@ async function openWatchlist(page: Page): Promise<{
   row: Locator;
   price: Locator;
   tail: Locator;
-  sockets: WebSocketRoute[];
-  send: (last: number) => void;
+  sockets: TickerSocket[];
+  send: (last: number, symbol?: string) => void;
 }> {
   await routeAssetDetails(page);
   const sockets = await routeTickers(page);
@@ -63,7 +63,7 @@ async function openWatchlist(page: Page): Promise<{
     price,
     tail: row.getByTestId('quote-price-tail'),
     sockets,
-    send: (last) => sockets[0]?.send(ticker(last)),
+    send: (last, symbol) => sockets[0]?.send(ticker(last, symbol)),
   };
 }
 
@@ -160,4 +160,57 @@ test('reduced motion keeps the digits and drops the whole-number step', async ({
   expect(await colorOf(tail)).toBe(UP);
   await page.waitForTimeout(600);
   expect(await seen()).toEqual([`65,432.57 ${INK}`]);
+});
+
+test('Biggest gainers ranks by the prices shown when picked, then holds until a refresh', async ({
+  page,
+}) => {
+  const { row, send } = await openWatchlist(page);
+  // Binance answers every pair but XRPUSDT, so that row has no quote until its first tick.
+  await page.route('**/api/binance/ticker24?**', (route) => {
+    const symbols = new URL(route.request().url()).searchParams.get('symbols')?.split(',') ?? [];
+    return route.fulfill({
+      json: {
+        tickers: symbols
+          .filter((symbol) => symbol !== 'XRPUSDT')
+          .map((symbol) => ({
+            symbol,
+            lastPrice: 65_000,
+            priceChange: 0,
+            priceChangePercent: symbol === 'BTCUSDT' ? 2 : symbol === 'ETHUSDT' ? 1 : 0,
+          })),
+      },
+    });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Search watchlist' }).click();
+  await page.getByPlaceholder('Search symbol or name').fill('TetherUS');
+  await expect(row).toContainText('+2.00%');
+  const first = (count: number): Promise<string[]> =>
+    page
+      .getByTestId('quote-row')
+      .evaluateAll(
+        (rows, size) =>
+          rows.slice(0, size).map((entry) => entry.getAttribute('aria-label')?.split(',')[0] ?? ''),
+        count,
+      );
+
+  const eth = page.getByRole('button', { name: /^ETHUSDT,/ });
+  send(68_250, 'ETHUSDT');
+  await expect(eth).toContainText('+5.00%');
+  expect(await first(2)).toEqual(['BTCUSDT', 'ETHUSDT']);
+
+  await page.getByRole('button', { name: 'Watchlist options' }).click();
+  await waitForSlideIn(page.getByRole('radio', { name: 'Biggest gainers' }));
+  await page.getByRole('radio', { name: 'Biggest gainers' }).click();
+  await expect.poll(() => first(2)).toEqual(['ETHUSDT', 'BTCUSDT']);
+
+  const xrp = page.getByRole('button', { name: /^XRPUSDT,/ });
+  await expect(xrp).toContainText('Unavailable');
+  send(71_500, 'XRPUSDT');
+  await expect(xrp).toContainText('+10.00%');
+  expect(await first(2)).toEqual(['ETHUSDT', 'BTCUSDT']);
+
+  await page.getByRole('button', { name: 'Refresh quotes' }).click();
+  await expect.poll(() => first(3)).toEqual(['XRPUSDT', 'ETHUSDT', 'BTCUSDT']);
 });
